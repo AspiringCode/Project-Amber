@@ -9,7 +9,7 @@ export const colors = {
     secondary: '#F3F4F6', // Light gray for secondary buttons
     secondaryText: '#374151',
     accent: '#3B82F6', // subtle blue for highlights if needed
-    border: '#E5E7EB',
+    border: '#E5E7EB', // color for thingy
     danger: '#EF4444',
     success: '#10B981',
 };
