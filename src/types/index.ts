@@ -1,9 +1,17 @@
+export interface Todo {
+  id: string;
+  text: string;
+  completed: boolean;
+}
+
 export interface Project {
   id: string;
   name: string;
-  description: string;
+  description?: string;
   tags: string[];
   createdAt: number;
+  isArchived?: boolean;
+  todos?: Todo[];
 }
 
 export type EntryType = 'photo' | 'video' | 'audio' | 'note';
@@ -20,6 +28,7 @@ export interface BaseEntry {
 export interface MediaEntry extends BaseEntry {
   type: 'photo' | 'video';
   uri: string;
+  thumbnailUri?: string;
 }
 
 export interface AudioEntry extends BaseEntry {
@@ -40,6 +49,7 @@ export interface Session {
   projectId: string;
   title: string;
   createdAt: number;
+  ignored?: boolean;
 }
 
 export interface TemplateField {
@@ -61,4 +71,11 @@ export interface MaterialReference {
   type: 'link' | 'note';
   content: string; // url or text note
   tags?: string[];
+}
+
+export type VideoPreference = 'SAVE_ALL' | 'EXTRACT_FRAMES' | 'ASK_EVERY_TIME';
+
+export interface AppSettings {
+  isDarkMode: boolean;
+  videoPreference: VideoPreference;
 }

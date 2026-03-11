@@ -1,24 +1,25 @@
 import React from 'react';
-import { StyleSheet, TouchableOpacity, View, ViewStyle } from 'react-native';
+import { StyleProp, StyleSheet, TouchableOpacity, View, ViewStyle } from 'react-native';
 import { colors, radius, shadows, spacing } from '../styles/theme';
 
 interface CardProps {
     children: React.ReactNode;
-    style?: ViewStyle;
+    style?: StyleProp<ViewStyle>;
     onPress?: () => void;
+    onLongPress?: () => void;
     noPadding?: boolean;
 }
 
-export const Card: React.FC<CardProps> = ({ children, style, onPress, noPadding }) => {
+export const Card: React.FC<CardProps> = ({ children, style, onPress, onLongPress, noPadding }) => {
     const customStyles = [
         styles.card,
         noPadding ? { padding: 0 } : null,
         style,
     ];
 
-    if (onPress) {
+    if (onPress || onLongPress) {
         return (
-            <TouchableOpacity activeOpacity={0.8} onPress={onPress} style={customStyles}>
+            <TouchableOpacity activeOpacity={0.8} onPress={onPress} onLongPress={onLongPress} style={customStyles}>
                 {children}
             </TouchableOpacity>
         );

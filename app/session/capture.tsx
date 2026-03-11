@@ -1,8 +1,9 @@
-import { AudioModule, useAudioRecorder } from 'expo-audio';
+import { AudioModule, useAudioRecorder, setAudioModeAsync, RecordingPresets, requestRecordingPermissionsAsync } from 'expo-audio';
 import * as ImagePicker from 'expo-image-picker';
+import * as VideoThumbnails from 'expo-video-thumbnails';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, Camera, Mic, Square, Type } from 'lucide-react-native';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { Alert, Image, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -17,7 +18,7 @@ import {
     Project,
     saveEntry,
     saveSession,
-    Session, SessionEntry
+    Session, SessionEntry, getSettings, AppSettings
 } from '../../src/store/storage';
 import { colors, radius, spacing } from '../../src/styles/theme';
 
@@ -27,13 +28,15 @@ export default function SessionCaptureScreen() {
     const [project, setProject] = useState<Project | null>(null);
     const [session, setSession] = useState<Session | null>(null);
     const [entries, setEntries] = useState<SessionEntry[]>([]);
+    const [settings, setSettings] = useState<AppSettings | null>(null);
+    const hasSavedSessionRef = useRef(false);
 
     // Note State
     const [isAddingNote, setIsAddingNote] = useState(false);
     const [noteText, setNoteText] = useState('');
 
     // Audio State
-    const audioRecorder = useAudioRecorder(AudioModule.RecordingOptionsPresets.HIGH_QUALITY);
+    const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
 
     useEffect(() => {
         async function init() {
@@ -41,20 +44,26 @@ export default function SessionCaptureScreen() {
             const p = await getProjectById(projectId);
             if (p) setProject(p);
 
-            // Create session on init
+            // Create session metadata in memory
             const newSession: Session = {
                 id: `s-${Date.now()}`,
                 projectId: projectId,
                 title: `Session ${new Date().toLocaleDateString()}`,
                 createdAt: Date.now(),
             };
-            await saveSession(newSession);
             setSession(newSession);
+            
+            // Load Settings
+            setSettings(await getSettings());
         }
         init();
     }, [projectId]);
 
     const addEntry = async (entry: SessionEntry) => {
+        if (!hasSavedSessionRef.current && session) {
+            await saveSession(session);
+            hasSavedSessionRef.current = true;
+        }
         await saveEntry(entry);
         setEntries(prev => [...prev, entry]);
     };
@@ -74,17 +83,74 @@ export default function SessionCaptureScreen() {
 
         if (!result.canceled && result.assets && result.assets.length > 0) {
             const asset = result.assets[0];
-            const entry: MediaEntry = {
-                id: `e-${Date.now()}`,
-                sessionId: session!.id,
-                projectId: project!.id,
-                type: asset.type === 'video' ? 'video' : 'photo',
-                uri: asset.uri,
-                timestamp: Date.now(),
-                label: 'Visual Capture',
-            };
-            await addEntry(entry);
+
+            if (asset.type === 'video') {
+                const preference = settings?.videoPreference || 'ASK_EVERY_TIME';
+                
+                if (preference === 'ASK_EVERY_TIME') {
+                    Alert.alert(
+                        'Video Capture',
+                        'How do you want to save this video?',
+                        [
+                            { text: 'Keep 5 Frames', onPress: () => processVideoFrames(asset.uri, asset.duration || 5000) },
+                            { text: 'Save Full Video', onPress: () => saveFullMedia(asset) }
+                        ]
+                    );
+                } else if (preference === 'EXTRACT_FRAMES') {
+                    await processVideoFrames(asset.uri, asset.duration || 5000);
+                } else {
+                    await saveFullMedia(asset);
+                }
+            } else {
+                await saveFullMedia(asset);
+            }
         }
+    };
+
+    const processVideoFrames = async (uri: string, durationMs: number) => {
+        const interval = durationMs / 6;
+        for (let i = 1; i <= 5; i++) {
+            try {
+                const { uri: thumbUri } = await VideoThumbnails.getThumbnailAsync(uri, {
+                    time: interval * i,
+                });
+                await addEntry({
+                    id: `e-${Date.now()}-${i}`,
+                    sessionId: session!.id,
+                    projectId: project!.id,
+                    type: 'photo',
+                    uri: thumbUri,
+                    timestamp: Date.now() + i,
+                    label: `Frame ${i}/5`,
+                });
+            } catch (e) {
+                console.warn('Skipping frame generation for MS', interval * i, e);
+            }
+        }
+    };
+
+    const saveFullMedia = async (asset: ImagePicker.ImagePickerAsset) => {
+        let thumbUri = undefined;
+        if (asset.type === 'video') {
+            try {
+                const result = await VideoThumbnails.getThumbnailAsync(asset.uri, { time: 0 });
+                thumbUri = result.uri;
+            } catch (e) {
+                console.warn('Could not generate full video thumbnail', e);
+            }
+        }
+
+        const entry: MediaEntry = {
+            id: `e-${Date.now()}`,
+            sessionId: session!.id,
+            projectId: project!.id,
+            type: asset.type === 'video' ? 'video' : 'photo',
+            uri: asset.uri,
+            thumbnailUri: thumbUri,
+            timestamp: Date.now(),
+            label: 'Visual Capture',
+        };
+        await addEntry(entry);
     };
 
     const handleToggleRecording = async () => {
@@ -112,11 +178,18 @@ export default function SessionCaptureScreen() {
         } else {
             // Start
             try {
-                const permission = await AudioModule.requestRecordingPermissionsAsync();
+                const permission = await requestRecordingPermissionsAsync();
                 if (!permission.granted) {
                     Alert.alert('Error', 'Permission to access microphone is required!');
                     return;
                 }
+
+                await setAudioModeAsync({
+                    allowsRecording: true,
+                    playsInSilentMode: true,
+                });
+
+                await audioRecorder.prepareToRecordAsync();
                 audioRecorder.record();
             } catch (err) {
                 console.error('Failed to start recording', err);
@@ -218,16 +291,19 @@ export default function SessionCaptureScreen() {
                                 {entry.type === 'note' && <Typography variant="body1">{(entry as NoteEntry).text}</Typography>}
                                 {(entry.type === 'photo' || entry.type === 'video') && (
                                     <View>
-                                        <Typography variant="body2" color={colors.textSecondary}>{entry.label}</Typography>
-                                        <Image source={{ uri: (entry as MediaEntry).uri }} style={styles.imagePreview} />
+                                        <Typography variant="body2" color={colors.textSecondary}>{entry.label} {entry.type === 'video' && '(Video)'}</Typography>
+                                        <Image 
+                                            source={{ uri: (entry as MediaEntry).thumbnailUri || (entry as MediaEntry).uri }} 
+                                            style={styles.imagePreview} 
+                                        />
                                     </View>
                                 )}
                                 {entry.type === 'audio' && (
-                                    <View>
+                                    <View style={{ backgroundColor: colors.secondary, padding: spacing.md, borderRadius: radius.sm, marginTop: spacing.xs }}>
                                         <Typography variant="body2" color={colors.textSecondary} style={{ marginBottom: spacing.xs }}>
                                             🎙️ {entry.label} (Transcription Mock)
                                         </Typography>
-                                        <Typography variant="body1" style={{ fontStyle: 'italic' }}>
+                                        <Typography variant="body1" style={{ fontStyle: 'italic', color: colors.primaryText }}>
                                             "{(entry as AudioEntry).transcript}"
                                         </Typography>
                                     </View>
