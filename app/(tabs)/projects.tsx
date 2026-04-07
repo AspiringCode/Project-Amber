@@ -1,5 +1,5 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { Archive, ArrowLeft, FolderHeart, Plus, Trash2 } from 'lucide-react-native';
+import { Archive, ArrowLeft, FolderHeart, MoreVertical, Plus, Trash2 } from 'lucide-react-native';
 import React, { useCallback, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, TextInput, View, Animated } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -204,12 +204,27 @@ export default function ProjectsScreen() {
                             friction={2}
                         >
                             <Card style={styles.projectCard} onPress={() => handleProjectPress(project)}>
-                                <Typography variant="h3">{project.name}</Typography>
+                                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                                    <Typography variant="h3" style={{ flex: 1 }}>{project.name}</Typography>
+                                    <MoreVertical size={20} color={colors.textTertiary} />
+                                </View>
                                 {project.description ? (
-                                    <Typography variant="body2" color={colors.textSecondary} style={{ marginTop: spacing.xs }}>
+                                    <Typography variant="body2" color={colors.textSecondary} style={{ marginTop: spacing.xs }} numberOfLines={2}>
                                         {project.description}
                                     </Typography>
                                 ) : null}
+                                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: spacing.md }}>
+                                    <View style={{ flexDirection: 'row', gap: spacing.xs, flexWrap: 'wrap', flex: 1 }}>
+                                        {project.tags?.slice(0, 3).map((tag, idx) => (
+                                            <View key={idx} style={{ backgroundColor: '#FEF3C7', paddingHorizontal: spacing.sm, paddingVertical: 4, borderRadius: radius.sm }}>
+                                                <Typography variant="caption" weight="600" color={colors.accent}>{tag}</Typography>
+                                            </View>
+                                        ))}
+                                    </View>
+                                    <Typography variant="caption" color={colors.textTertiary} style={{ marginLeft: spacing.sm }}>
+                                        Created {new Date(project.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                                    </Typography>
+                                </View>
                             </Card>
                         </Swipeable>
                     ))

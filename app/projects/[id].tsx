@@ -114,6 +114,19 @@ function MaterialsRoute({ project, sessions, materials, reload }: any) {
                 )}
             </View>
 
+            {/* Filter Chips Placeholder */}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm, marginBottom: spacing.md }}>
+                <View style={{ backgroundColor: colors.secondary, paddingHorizontal: spacing.md, paddingVertical: 6, borderRadius: radius.full }}>
+                    <Typography variant="caption" weight="600" color={colors.primary}>Tags</Typography>
+                </View>
+                <View style={{ backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, paddingHorizontal: spacing.md, paddingVertical: 6, borderRadius: radius.full }}>
+                    <Typography variant="caption" weight="600" color={colors.textSecondary}>Pages</Typography>
+                </View>
+                <View style={{ backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, paddingHorizontal: spacing.md, paddingVertical: 6, borderRadius: radius.full }}>
+                    <Typography variant="caption" weight="600" color={colors.textSecondary}>Notes</Typography>
+                </View>
+            </ScrollView>
+
             {isAddingMaterial && (
                 <Card style={styles.formCard}>
                     <TextInput style={styles.input} placeholder="Material Title (e.g. Pinout Diagram)" value={newMaterialTitle} onChangeText={setNewMaterialTitle} placeholderTextColor={colors.textTertiary} />
@@ -136,7 +149,14 @@ function MaterialsRoute({ project, sessions, materials, reload }: any) {
                             {mat.type === 'link' ? <LinkIcon size={16} color={colors.textSecondary} /> : <FileText size={16} color={colors.textSecondary} />}
                             <View style={{ flex: 1 }}>
                                 <Typography variant="body1" weight="600">{mat.title}</Typography>
-                                <Typography variant="body2" color={colors.textSecondary} numberOfLines={1}>{mat.content}</Typography>
+                                <Typography 
+                                    variant="body2" 
+                                    color={mat.type === 'link' ? colors.primaryText : colors.textSecondary} 
+                                    style={mat.type === 'link' ? { textDecorationLine: 'underline' } : {}}
+                                    numberOfLines={1}
+                                >
+                                    {mat.type === 'link' ? new URL(mat.content).hostname : mat.content}
+                                </Typography>
                             </View>
                         </View>
                     </Card>

@@ -2,9 +2,9 @@ import { AudioModule, useAudioRecorder, setAudioModeAsync, RecordingPresets, req
 import * as ImagePicker from 'expo-image-picker';
 import * as VideoThumbnails from 'expo-video-thumbnails';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft, Camera, Mic, Square, Type } from 'lucide-react-native';
+import { ArrowLeft, Camera, Mic, Square, Type, PlayCircle } from 'lucide-react-native';
 import React, { useEffect, useState, useRef } from 'react';
-import { Alert, Image, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Alert, Image, ScrollView, StyleSheet, TextInput, View, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '../../src/components/Button';
@@ -227,34 +227,36 @@ export default function SessionCaptureScreen() {
 
             <ScrollView contentContainerStyle={styles.container}>
                 {/* Active Capture Area */}
-                <Card style={styles.toolsCard}>
-                    <Typography variant="h3" style={{ marginBottom: spacing.md, textAlign: 'center' }}>Capture Progress</Typography>
+                {/* 2x2 Capture Area */}
+                <View style={{ flexDirection: 'row', gap: spacing.md, flexWrap: 'wrap', marginBottom: spacing.md }}>
+                    <TouchableOpacity style={styles.captureSquare} onPress={handlePickImage} activeOpacity={0.8}>
+                        <View style={styles.iconCircle}>
+                            <Camera size={28} color={colors.primary} />
+                        </View>
+                        <Typography variant="body2" weight="600">Photo</Typography>
+                    </TouchableOpacity>
 
-                    <View style={styles.toolsRow}>
-                        <Button
-                            title="Camera"
-                            icon={<Camera size={24} color={colors.secondaryText} />}
-                            variant="secondary"
-                            onPress={handlePickImage}
-                            style={styles.toolBtn}
-                        />
-                        <Button
-                            title={audioRecorder.isRecording ? "Stop" : "Voice Note"}
-                            icon={audioRecorder.isRecording ? <Square size={24} color={colors.primaryText} /> : <Mic size={24} color={colors.secondaryText} />}
-                            variant={audioRecorder.isRecording ? 'danger' : 'secondary'}
-                            onPress={handleToggleRecording}
-                            style={styles.toolBtn}
-                        />
-                    </View>
+                    <TouchableOpacity style={styles.captureSquare} onPress={handlePickImage} activeOpacity={0.8}>
+                        <View style={styles.iconCircle}>
+                            <Camera size={28} color={colors.primary} />
+                        </View>
+                        <Typography variant="body2" weight="600">Video</Typography>
+                    </TouchableOpacity>
 
-                    <Button
-                        title="Text Note"
-                        icon={<Type size={20} color={colors.secondaryText} />}
-                        variant="secondary"
-                        onPress={() => setIsAddingNote(true)}
-                        style={{ marginTop: spacing.sm }}
-                    />
-                </Card>
+                    <TouchableOpacity style={[styles.captureSquare, audioRecorder.isRecording && { borderColor: colors.danger, borderWidth: 2 }]} onPress={handleToggleRecording} activeOpacity={0.8}>
+                        <View style={styles.iconCircle}>
+                            <Mic size={28} color={audioRecorder.isRecording ? colors.danger : colors.primary} />
+                        </View>
+                        <Typography variant="body2" weight="600">{audioRecorder.isRecording ? "Stop Audio" : "Audio Note"}</Typography>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity style={styles.captureSquare} onPress={() => setIsAddingNote(true)} activeOpacity={0.8}>
+                        <View style={styles.iconCircle}>
+                            <Type size={28} color={colors.primary} />
+                        </View>
+                        <Typography variant="body2" weight="600">Typed Note</Typography>
+                    </TouchableOpacity>
+                </View>
 
                 {isAddingNote && (
                     <Card style={{ marginBottom: spacing.md, borderColor: colors.primary }}>
@@ -280,18 +282,20 @@ export default function SessionCaptureScreen() {
                 {entries.map((entry, index) => (
                     <View key={entry.id} style={styles.timelineItem}>
                         <View style={styles.timelineLine} />
-                        <View style={styles.timelineDot} />
-                        <Card style={styles.entryCard} noPadding>
-                            <View style={styles.entryHeader}>
-                                <Typography variant="caption" color={colors.textSecondary}>
+                        <View style={[styles.timelineDot, entry.type === 'note' && { backgroundColor: colors.accent }]} />
+                        
+                        <Card style={[styles.entryCard, entry.type === 'note' && { backgroundColor: '#FEF3C7', borderColor: '#FDE68A', borderWidth: 1 }]} noPadding>
+                            <View style={[styles.entryHeader, { borderBottomWidth: 0, paddingBottom: 0 }]}>
+                                <Typography variant="h3">{entry.label || 'Timestamp'}</Typography>
+                                <Typography variant="caption" color={colors.textSecondary} style={{ marginTop: 2 }}>
                                     {new Date(entry.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • {entry.type.toUpperCase()}
                                 </Typography>
                             </View>
+
                             <View style={styles.entryBody}>
                                 {entry.type === 'note' && <Typography variant="body1">{(entry as NoteEntry).text}</Typography>}
                                 {(entry.type === 'photo' || entry.type === 'video') && (
                                     <View>
-                                        <Typography variant="body2" color={colors.textSecondary}>{entry.label} {entry.type === 'video' && '(Video)'}</Typography>
                                         <Image 
                                             source={{ uri: (entry as MediaEntry).thumbnailUri || (entry as MediaEntry).uri }} 
                                             style={styles.imagePreview} 
@@ -299,13 +303,19 @@ export default function SessionCaptureScreen() {
                                     </View>
                                 )}
                                 {entry.type === 'audio' && (
-                                    <View style={{ backgroundColor: colors.secondary, padding: spacing.md, borderRadius: radius.sm, marginTop: spacing.xs }}>
-                                        <Typography variant="body2" color={colors.textSecondary} style={{ marginBottom: spacing.xs }}>
-                                            🎙️ {entry.label} (Transcription Mock)
+                                    <View>
+                                        <Typography variant="body2" color={colors.textSecondary} style={{ marginBottom: spacing.sm }}>
+                                            {(entry as AudioEntry).transcript}
                                         </Typography>
-                                        <Typography variant="body1" style={{ fontStyle: 'italic', color: colors.primaryText }}>
-                                            "{(entry as AudioEntry).transcript}"
-                                        </Typography>
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+                                            <PlayCircle size={28} color={colors.primary} />
+                                            {/* Dummy Waveform representation */}
+                                            <View style={{ flexDirection: 'row', flex: 1, height: 24, alignItems: 'center', justifyContent: 'space-between' }}>
+                                                {[...Array(20)].map((_, i) => (
+                                                    <View key={i} style={{ width: 4, borderRadius: 2, backgroundColor: colors.primary, opacity: 0.5 + Math.random() * 0.5, height: 8 + Math.random() * 16 }} />
+                                                ))}
+                                            </View>
+                                        </View>
                                     </View>
                                 )}
                             </View>
@@ -333,9 +343,30 @@ const styles = StyleSheet.create({
         backgroundColor: colors.background, borderBottomWidth: 1, borderBottomColor: colors.border,
     },
     container: { padding: spacing.md, gap: spacing.md },
-    toolsCard: { marginBottom: spacing.sm, alignItems: 'center', paddingVertical: spacing.xl },
-    toolsRow: { flexDirection: 'row', gap: spacing.sm, width: '100%', justifyContent: 'center' },
-    toolBtn: { flex: 1 },
+    captureSquare: {
+        flex: 1,
+        minWidth: '45%',
+        backgroundColor: colors.card,
+        borderRadius: radius.md,
+        padding: spacing.md,
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: spacing.sm,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.05,
+        shadowRadius: 4,
+        elevation: 2,
+    },
+    iconCircle: {
+        width: 56,
+        height: 56,
+        borderRadius: 28,
+        backgroundColor: '#FEF3C7',
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginBottom: spacing.xs,
+    },
     input: {
         minHeight: 80, textAlignVertical: 'top', color: colors.text,
         padding: spacing.sm, backgroundColor: colors.background, borderRadius: radius.sm, marginBottom: spacing.md

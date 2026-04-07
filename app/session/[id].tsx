@@ -1,5 +1,5 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft, Share } from 'lucide-react-native';
+import { ArrowLeft, Share, PlayCircle, MoreHorizontal, Sparkles } from 'lucide-react-native';
 import React, { useCallback, useState } from 'react';
 import { Image, ScrollView, StyleSheet, View, TouchableOpacity, Modal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -45,7 +45,7 @@ export default function SessionDetailScreen() {
     return (
         <SafeAreaView style={styles.safeArea}>
             <View style={styles.header}>
-                <Button variant="ghost" title="" icon={<ArrowLeft size={24} color={colors.text} />} onPress={() => router.push('/(tabs)/index')} style={{ paddingHorizontal: 0 }} />
+                <Button variant="ghost" title="" icon={<ArrowLeft size={24} color={colors.text} />} onPress={() => router.push('/')} style={{ paddingHorizontal: 0 }} />
                 <View style={{ flex: 1 }}>
                     <Typography variant="h3" numberOfLines={1}>{session.title}</Typography>
                 </View>
@@ -69,39 +69,96 @@ export default function SessionDetailScreen() {
                         <Typography variant="body1" color={colors.textSecondary}>This session has no recorded entries.</Typography>
                     </View>
                 ) : (
-                    entries.map((entry) => (
-                        <Card key={entry.id} style={styles.entryCard} noPadding>
-                            <View style={styles.entryHeader}>
-                                <Typography variant="caption" color={colors.textSecondary}>
-                                    {new Date(entry.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • {entry.type.toUpperCase()}
-                                </Typography>
-                            </View>
-                            <View style={styles.entryBody}>
-                                {entry.type === 'note' && <Typography variant="body1">{(entry as NoteEntry).text}</Typography>}
-                                {(entry.type === 'photo' || entry.type === 'video') && (
-                                    <View>
-                                        <Typography variant="body2" weight="600" style={{ marginBottom: spacing.xs }}>{entry.label}</Typography>
-                                        <TouchableOpacity onPress={() => { setModalMedia(entry as MediaEntry); setModalVisible(true); }}>
-                                            <Image source={{ uri: (entry as MediaEntry).uri }} style={styles.imagePreview} />
-                                            {entry.type === 'video' && (
-                                                <View style={styles.videoBadge}>
-                                                    <Typography variant="caption" color={colors.primaryText}>VIDEO (Tap to Play)</Typography>
+                    <>
+                        {/* 2x2 Grid for Photos & Videos */}
+                        <View style={styles.mediaGrid}>
+                            {entries.filter(e => e.type === 'photo' || e.type === 'video').map(entry => (
+                                <TouchableOpacity 
+                                    key={entry.id} 
+                                    style={styles.gridImageContainer}
+                                    onPress={() => { setModalMedia(entry as MediaEntry); setModalVisible(true); }}
+                                    activeOpacity={0.8}
+                                >
+                                    <Image source={{ uri: (entry as MediaEntry).uri }} style={styles.gridImage} />
+                                    {entry.type === 'video' && (
+                                        <View style={styles.videoBadge}>
+                                            <PlayCircle size={16} color="#FFF" />
+                                        </View>
+                                    )}
+                                </TouchableOpacity>
+                            ))}
+                        </View>
+
+                        {/* Audio Notes Section */}
+                        {entries.filter(e => e.type === 'audio').length > 0 && (
+                            <View style={styles.sectionBlock}>
+                                {entries.filter(e => e.type === 'audio').map(entry => (
+                                    <Card key={entry.id} style={styles.styledCard}>
+                                        <View style={styles.cardHeader}>
+                                            <View style={{ flexDirection: 'row', gap: spacing.sm, alignItems: 'center' }}>
+                                                <View style={styles.iconCircleSmallAmber}>
+                                                    <PlayCircle size={16} color={colors.primary} />
                                                 </View>
-                                            )}
-                                        </TouchableOpacity>
-                                    </View>
-                                )}
-                                {entry.type === 'audio' && (
-                                    <View>
-                                        <Typography variant="body2" weight="600" style={{ marginBottom: spacing.xs }}>🎙️ {entry.label}</Typography>
-                                        <Typography variant="body1" style={{ fontStyle: 'italic', backgroundColor: colors.secondary, padding: spacing.sm, borderRadius: radius.sm }}>
-                                            "{(entry as AudioEntry).transcript}"
+                                                <View>
+                                                    <Typography variant="h3">Audio Notes</Typography>
+                                                    <Typography variant="caption" color={colors.textSecondary}>Audio Transcript</Typography>
+                                                </View>
+                                            </View>
+                                            <MoreHorizontal size={20} color={colors.textTertiary} />
+                                        </View>
+                                        
+                                        <Typography variant="body2" color={colors.textSecondary} style={{ marginVertical: spacing.sm, fontStyle: 'italic' }}>
+                                            {(entry as AudioEntry).transcript}
                                         </Typography>
-                                    </View>
-                                )}
+
+                                        <View style={styles.waveformRow}>
+                                            {[...Array(30)].map((_, i) => (
+                                                <View key={i} style={[styles.waveBar, { height: 8 + Math.random() * 16, opacity: 0.3 + Math.random() * 0.7 }]} />
+                                            ))}
+                                        </View>
+                                    </Card>
+                                ))}
                             </View>
+                        )}
+
+                        {/* Typed Notes Section */}
+                        {entries.filter(e => e.type === 'note').length > 0 && (
+                            <View style={styles.sectionBlock}>
+                                {entries.filter(e => e.type === 'note').map(entry => (
+                                    <Card key={entry.id} style={[styles.styledCard, { backgroundColor: '#FEF3C7', borderColor: '#FDE68A' }]}>
+                                        <View style={styles.cardHeader}>
+                                            <View style={{ flexDirection: 'row', gap: spacing.sm, alignItems: 'center' }}>
+                                                <View style={styles.iconCircleSmallAmber}>
+                                                    <Typography variant="body1" weight="600" color={colors.primary}>T</Typography>
+                                                </View>
+                                                <Typography variant="h3" color={colors.accent}>Typed Note</Typography>
+                                            </View>
+                                            <MoreHorizontal size={20} color={colors.accent} />
+                                        </View>
+                                        <Typography variant="body1" style={{ marginTop: spacing.sm, color: colors.accent }}>
+                                            {(entry as NoteEntry).text}
+                                        </Typography>
+                                    </Card>
+                                ))}
+                            </View>
+                        )}
+
+                        {/* Autogenerated Summary Footer */}
+                        <Card style={[styles.styledCard, { backgroundColor: '#FFFBEB', borderColor: colors.primary, marginTop: spacing.lg }]}>
+                            <View style={[styles.cardHeader, { marginBottom: spacing.sm }]}>
+                                <View style={{ flexDirection: 'row', gap: spacing.sm, alignItems: 'center' }}>
+                                    <Sparkles size={20} color={colors.primary} />
+                                    <View>
+                                        <Typography variant="body1" weight="600" color={colors.accent}>Autogenerated Documentation Summary</Typography>
+                                        <Typography variant="caption" color={colors.textTertiary}>AI Generated from Session Data</Typography>
+                                    </View>
+                                </View>
+                            </View>
+                            <Typography variant="body2" color={colors.textSecondary}>
+                                Waiting for finalization... Tap "Export" to generate full document.
+                            </Typography>
                         </Card>
-                    ))
+                    </>
                 )}
             </ScrollView>
 
@@ -145,17 +202,68 @@ const styles = StyleSheet.create({
         backgroundColor: colors.background, borderBottomWidth: 1, borderBottomColor: colors.border,
     },
     summaryBar: { marginBottom: spacing.sm, paddingHorizontal: spacing.xs },
-    container: { padding: spacing.md, gap: spacing.md },
-    entryCard: { marginBottom: spacing.xs },
-    entryHeader: {
-        padding: spacing.md, paddingBottom: spacing.xs,
-        borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.secondary
+    container: { padding: spacing.md, gap: spacing.md, paddingBottom: spacing.xxl },
+    mediaGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: spacing.sm,
+        marginBottom: spacing.md,
     },
-    entryBody: { padding: spacing.md },
-    imagePreview: { width: '100%', height: 200, borderRadius: radius.md, backgroundColor: colors.border },
+    gridImageContainer: {
+        width: '48%',
+        aspectRatio: 1,
+        borderRadius: radius.md,
+        overflow: 'hidden',
+        position: 'relative',
+    },
+    gridImage: {
+        width: '100%',
+        height: '100%',
+        backgroundColor: colors.secondary,
+    },
+    sectionBlock: {
+        marginBottom: spacing.md,
+        gap: spacing.sm,
+    },
+    styledCard: {
+        padding: spacing.md,
+        borderWidth: 1,
+        borderColor: colors.border,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.05,
+        shadowRadius: 4,
+        elevation: 2,
+    },
+    cardHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+    },
+    iconCircleSmallAmber: {
+        width: 32,
+        height: 32,
+        borderRadius: 16,
+        backgroundColor: '#FEF3C7',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    waveformRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        height: 32,
+        marginTop: spacing.sm,
+        paddingHorizontal: spacing.sm,
+    },
+    waveBar: {
+        width: 3,
+        borderRadius: 2,
+        backgroundColor: colors.primary,
+    },
     videoBadge: {
         position: 'absolute', bottom: 8, right: 8, backgroundColor: 'rgba(0,0,0,0.6)',
-        paddingHorizontal: 8, paddingVertical: 4, borderRadius: 4
+        padding: 6, borderRadius: 16
     },
     emptyState: { padding: spacing.xl, alignItems: 'center' },
     modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.95)' },
