@@ -1,6 +1,5 @@
 import { createMaterialTopTabNavigator } from '@react-navigation/material-top-tabs';
-import { withLayoutContext } from 'expo-router';
-import { router } from 'expo-router';
+import { withLayoutContext, router } from 'expo-router';
 import { Home, FolderOpen, Plus, List, Share2, Settings } from 'lucide-react-native';
 import { TouchableOpacity, View, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
