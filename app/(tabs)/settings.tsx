@@ -29,7 +29,7 @@ export default function SettingsScreen() {
 
     const handleLogout = () => {
         Alert.alert('Logout', 'You have been logged out (Mock).', [
-            { text: 'OK', onPress: () => router.replace('/(tabs)/index') }
+            { text: 'OK', onPress: () => router.replace('/') }
         ]);
     };
 
@@ -109,7 +109,7 @@ const styles = StyleSheet.create({
     container: { padding: spacing.lg, gap: spacing.md, flex: 1 },
     settingCard: { padding: spacing.md, marginBottom: spacing.sm },
     settingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    settingIconText: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-    optionsRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
-    optionBtn: { flex: 1, paddingVertical: spacing.xs }
+    settingIconText: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flex: 1 },
+    optionsRow: { flexDirection: 'column', gap: spacing.sm, marginTop: spacing.md },
+    optionBtn: { paddingVertical: spacing.xs }
 });

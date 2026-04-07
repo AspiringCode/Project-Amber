@@ -45,7 +45,7 @@ export default function SessionDetailScreen() {
     return (
         <SafeAreaView style={styles.safeArea}>
             <View style={styles.header}>
-                <Button variant="ghost" title="" icon={<ArrowLeft size={24} color={colors.text} />} onPress={() => router.push('/')} style={{ paddingHorizontal: 0 }} />
+                <Button variant="ghost" title="" icon={<ArrowLeft size={24} color={colors.text} />} onPress={() => router.back()} style={{ paddingHorizontal: 0 }} />
                 <View style={{ flex: 1 }}>
                     <Typography variant="h3" numberOfLines={1}>{session.title}</Typography>
                 </View>

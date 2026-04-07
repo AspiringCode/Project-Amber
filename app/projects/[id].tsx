@@ -3,7 +3,7 @@ import { ArrowLeft, CheckCircle2, Circle, FileText, Link as LinkIcon, PlayCircle
 import React, { useCallback, useState, useEffect } from 'react';
 import { Alert, ScrollView, StyleSheet, TextInput, View, useWindowDimensions, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { TabView, SceneMap, TabBar } from 'react-native-tab-view';
+import { TabView, TabBar } from 'react-native-tab-view';
 
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
@@ -149,13 +149,13 @@ function MaterialsRoute({ project, sessions, materials, reload }: any) {
                             {mat.type === 'link' ? <LinkIcon size={16} color={colors.textSecondary} /> : <FileText size={16} color={colors.textSecondary} />}
                             <View style={{ flex: 1 }}>
                                 <Typography variant="body1" weight="600">{mat.title}</Typography>
-                                <Typography 
-                                    variant="body2" 
-                                    color={mat.type === 'link' ? colors.primaryText : colors.textSecondary} 
+                                <Typography
+                                    variant="body2"
+                                    color={mat.type === 'link' ? colors.primaryText : colors.textSecondary}
                                     style={mat.type === 'link' ? { textDecorationLine: 'underline' } : {}}
                                     numberOfLines={1}
                                 >
-                                    {mat.type === 'link' ? new URL(mat.content).hostname : mat.content}
+                                    {mat.type === 'link' ? (() => { try { return new URL(mat.content).hostname; } catch { return mat.content; } })() : mat.content}
                                 </Typography>
                             </View>
                         </View>

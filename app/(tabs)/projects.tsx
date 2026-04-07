@@ -1,7 +1,7 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Archive, ArrowLeft, FolderHeart, MoreVertical, Plus, Trash2 } from 'lucide-react-native';
 import React, { useCallback, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, TextInput, View, Animated } from 'react-native';
+import { Alert, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Swipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 
@@ -199,8 +199,8 @@ export default function ProjectsScreen() {
                     displayedProjects.map(project => (
                         <Swipeable
                             key={project.id}
-                            renderRightActions={() => renderLeftActions(project)}
-                            renderLeftActions={() => renderRightActions(project)}
+                            renderRightActions={() => renderRightActions(project)}
+                            renderLeftActions={() => renderLeftActions(project)}
                             friction={2}
                         >
                             <Card style={styles.projectCard} onPress={() => handleProjectPress(project)}>
