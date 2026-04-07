@@ -1,33 +1,43 @@
+import { Appearance } from 'react-native';
+
 const lightColors = {
-    background: '#F9FAFB', // Light neutral background
+    background: '#FAFAF7',   // warm cream white
     card: '#FFFFFF',
     text: '#111827',
     textSecondary: '#6B7280',
     textTertiary: '#9CA3AF',
-    primary: '#F59E0B', // Project Amber Orange
-    primaryText: '#FFFFFF', // Text on primary button
-    secondary: '#F3F4F6', // Light gray for secondary buttons / tags
+    primary: '#F59E0B',
+    primaryText: '#FFFFFF',
+    secondary: '#F3F4F6',
     secondaryText: '#374151',
-    accent: '#D97706', // Darker orange for pressed states / highlights
+    accent: '#D97706',
     border: '#E5E7EB',
     danger: '#EF4444',
     success: '#10B981',
+    tagBg: '#FEF3C7',
+    tagText: '#92400E',
+    heroBg: '#FFF7E6',
+    noteCardBg: '#FFFBEB',
 };
 
 const darkColors = {
-    background: '#121212', // Deep dark ambient
-    card: '#1E1E1E', // Slightly lighter for bento cards
+    background: '#121212',
+    card: '#1E1E1E',
     text: '#F9FAFB',
     textSecondary: '#9CA3AF',
     textTertiary: '#6B7280',
-    primary: '#F59E0B', // Amber orange still pops
-    primaryText: '#111827', // Dark text on amber button for contrast
-    secondary: '#27272A', // Dark gray for secondary buttons
+    primary: '#F59E0B',
+    primaryText: '#111827',
+    secondary: '#27272A',
     secondaryText: '#D1D5DB',
-    accent: '#FCD34D', // Lighter orange for accents in dark mode
-    border: '#3F3F46', 
+    accent: '#FCD34D',
+    border: '#3F3F46',
     danger: '#F87171',
     success: '#34D399',
+    tagBg: '#3D2E05',
+    tagText: '#FCD34D',
+    heroBg: '#2A2000',
+    noteCardBg: '#27230A',
 };
 
 export type ThemeColors = typeof lightColors;
@@ -36,10 +46,7 @@ export type ThemeColors = typeof lightColors;
 export const colors = lightColors;
 
 // We export the exact objects so the ThemeProvider can swap them
-export const themes = {
-    light: lightColors,
-    dark: darkColors
-};
+export const themes = { light: lightColors, dark: darkColors };
 
 export const spacing = {
     xs: 4,
@@ -53,7 +60,7 @@ export const spacing = {
 export const radius = {
     sm: 12,
     md: 20,
-    lg: 32, // Bento-style heavily rounded corners like the mockup
+    lg: 32,
     full: 9999,
 };
 
@@ -70,14 +77,14 @@ export const shadows = {
     sm: {
         shadowColor: '#000',
         shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.1,
+        shadowOpacity: 0.08,
         shadowRadius: 3,
         elevation: 2,
     },
     md: {
         shadowColor: '#000',
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.1,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.10,
         shadowRadius: 12,
         elevation: 6,
     },

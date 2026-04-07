@@ -10,7 +10,7 @@ import { Card } from '../../src/components/Card';
 import { Typography } from '../../src/components/Typography';
 import { useAppTheme } from '../../src/styles/ThemeProvider';
 import { AudioEntry, defaultTemplates, NoteEntry, Session, SessionEntry, getEntriesForSession, getSessionById } from '../../src/store/storage';
-import { spacing } from '../../src/styles/theme';
+import { radius, spacing } from '../../src/styles/theme';
 
 type SummarySection = {
     title: string;
@@ -196,21 +196,22 @@ export default function ExportSummaryScreen() {
                 ) : null}
             </ScrollView>
 
-            {/* Action Bar */}
+            {/* Options / Action Bar */}
             <View style={styles.actionBar}>
+                <Typography variant="h3" style={styles.optionsHeader}>Options</Typography>
                 <Button
-                    title={copied ? "Copied" : "Copy"}
-                    icon={copied ? <Check size={20} color={colors.primaryText} /> : <Copy size={20} color={colors.primaryText} />}
-                    variant={copied ? 'success' as any : 'primary'}
+                    title={copied ? 'Copied!' : 'Copy to Clipboard'}
+                    icon={copied ? <Check size={20} color="#FFF" /> : <Copy size={20} color="#FFF" />}
+                    variant="primary"
                     onPress={handleCopy}
-                    style={styles.pillButton}
+                    style={styles.actionBtn}
                 />
                 <Button
-                    title="Save Text"
-                    icon={<Download size={20} color={colors.primaryText} />}
+                    title="Save as Text File"
+                    icon={<Download size={20} color="#FFF" />}
                     variant="primary"
                     onPress={handleSave}
-                    style={styles.pillButton}
+                    style={styles.actionBtn}
                 />
             </View>
         </SafeAreaView>
@@ -240,13 +241,14 @@ const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
             bottom: 0,
             left: 0,
             right: 0,
-            flexDirection: 'row',
-            gap: spacing.md,
+            gap: spacing.sm,
             padding: spacing.md,
             backgroundColor: colors.background,
             borderTopWidth: 1,
             borderTopColor: colors.border,
         },
+        optionsHeader: { marginBottom: spacing.xs },
+        actionBtn: { borderRadius: radius.full, width: '100%' },
         pillButton: {
             flex: 1,
             borderRadius: 100,

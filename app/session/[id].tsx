@@ -13,28 +13,13 @@ import { useAppTheme } from '../../src/styles/ThemeProvider';
 import { AudioEntry, MediaEntry, NoteEntry, Session, SessionEntry, getEntriesForSession, getSessionById } from '../../src/store/storage';
 import { radius, spacing } from '../../src/styles/theme';
 
-function createWaveHeights(seed: string, count: number, minHeight: number, range: number): number[] {
-    const heights: number[] = [];
-    let value = 0;
-
-    for (let i = 0; i < seed.length; i += 1) {
-        value = (value * 31 + seed.charCodeAt(i)) % 9973;
-    }
-
-    for (let i = 0; i < count; i += 1) {
-        value = (value * 37 + 17) % 9973;
-        heights.push(minHeight + (value % range));
-    }
-
-    return heights;
-}
-
 export default function SessionDetailScreen() {
-    const { id } = useLocalSearchParams<{ id: string }>();
+    const { id, fromPlusFlow } = useLocalSearchParams<{ id: string; fromPlusFlow?: string }>();
     const { colors } = useAppTheme();
     const styles = createStyles(colors);
     const [session, setSession] = useState<Session | null>(null);
     const [entries, setEntries] = useState<SessionEntry[]>([]);
+    const showProjectsButton = fromPlusFlow === 'true';
     
     // Audio playback
     const [playingEntryId, setPlayingEntryId] = useState<string | null>(null);
@@ -107,6 +92,15 @@ export default function SessionDetailScreen() {
                     </Typography>
                 </View>
 
+                {showProjectsButton && (
+                    <Button
+                        title="Go to Projects"
+                        variant="secondary"
+                        onPress={() => router.replace('/(tabs)/projects' as any)}
+                        style={{ alignSelf: 'flex-start', marginBottom: spacing.sm, borderRadius: radius.full }}
+                    />
+                )}
+
                 {entries.length === 0 ? (
                     <View style={styles.emptyState}>
                         <Typography variant="body1" color={colors.textSecondary}>This session has no recorded entries.</Typography>
@@ -136,10 +130,10 @@ export default function SessionDetailScreen() {
                         {entries.filter(e => e.type === 'audio').length > 0 && (
                             <View style={styles.sectionBlock}>
                                 {entries.filter(e => e.type === 'audio').map(entry => (
-                                    <Card key={entry.id} style={styles.styledCard}>
+                                    <Card key={entry.id} style={[styles.sectionCard, { borderColor: colors.border }]}>
                                         <View style={styles.cardHeader}>
                                             <View style={{ flexDirection: 'row', gap: spacing.sm, alignItems: 'center' }}>
-                                                <View style={styles.iconCircleSmallAmber}>
+                                                <View style={[styles.iconCircle, { backgroundColor: colors.tagBg }]}>
                                                     <PlayCircle size={16} color={colors.primary} />
                                                 </View>
                                                 <View>
@@ -151,28 +145,26 @@ export default function SessionDetailScreen() {
                                         </View>
 
                                         {(entry as AudioEntry).transcript ? (
-                                            <Typography variant="body2" color={colors.textSecondary} style={{ marginVertical: spacing.sm, fontStyle: 'italic' }}>
+                                            <Typography variant="body2" color={colors.textSecondary}
+                                                style={{ marginVertical: spacing.sm, fontStyle: 'italic' }}>
                                                 {(entry as AudioEntry).transcript}
                                             </Typography>
-                                        ) : null}
+                                        ) : (
+                                            <Typography variant="body2" color={colors.textTertiary}
+                                                style={{ marginVertical: spacing.sm, fontStyle: 'italic' }}>Waiting...</Typography>
+                                        )}
 
                                         <TouchableOpacity onPress={() => handlePlayAudio(entry as AudioEntry)} activeOpacity={0.7} style={styles.waveformRow}>
                                             {playingEntryId === entry.id && audioStatus.playing
                                                 ? <PauseCircle size={28} color={colors.primary} />
                                                 : <PlayCircle size={28} color={colors.primary} />
                                             }
-                                            <View style={{ flexDirection: 'row', flex: 1, height: 24, alignItems: 'center', justifyContent: 'space-between', marginLeft: spacing.sm }}>
-                                                {createWaveHeights(entry.id, 30, 8, 16).map((height, i) => (
-                                                    <View
-                                                        key={i}
-                                                        style={[
-                                                            styles.waveBar,
-                                                            {
-                                                                height,
-                                                                opacity: playingEntryId === entry.id && audioStatus.playing ? 0.95 : 0.3,
-                                                            },
-                                                        ]}
-                                                    />
+                                            <View style={styles.waveformBars}>
+                                                {[...Array(30)].map((_, i) => (
+                                                    <View key={i} style={[styles.waveBar, {
+                                                        height: 6 + (i * 7 % 16),
+                                                        opacity: playingEntryId === entry.id && audioStatus.playing ? 0.75 : 0.3,
+                                                    }]} />
                                                 ))}
                                             </View>
                                         </TouchableOpacity>
@@ -185,11 +177,11 @@ export default function SessionDetailScreen() {
                         {entries.filter(e => e.type === 'note').length > 0 && (
                             <View style={styles.sectionBlock}>
                                 {entries.filter(e => e.type === 'note').map(entry => (
-                                    <Card key={entry.id} style={[styles.styledCard, { backgroundColor: '#FEF3C7', borderColor: '#FDE68A' }]}>
+                                    <Card key={entry.id} style={[styles.sectionCard, { backgroundColor: colors.noteCardBg, borderColor: colors.tagBg }]}>
                                         <View style={styles.cardHeader}>
                                             <View style={{ flexDirection: 'row', gap: spacing.sm, alignItems: 'center' }}>
-                                                <View style={styles.iconCircleSmallAmber}>
-                                                    <Typography variant="body1" weight="600" color={colors.primary}>T</Typography>
+                                                <View style={[styles.iconCircle, { backgroundColor: colors.tagBg }]}>
+                                                    <Typography variant="caption" weight="600" color={colors.accent}>T</Typography>
                                                 </View>
                                                 <Typography variant="h3" color={colors.accent}>Typed Note</Typography>
                                             </View>
@@ -204,18 +196,18 @@ export default function SessionDetailScreen() {
                         )}
 
                         {/* Autogenerated Summary Footer */}
-                        <Card style={[styles.styledCard, { backgroundColor: '#FFFBEB', borderColor: colors.primary, marginTop: spacing.lg }]}>
-                            <View style={[styles.cardHeader, { marginBottom: spacing.sm }]}>
-                                <View style={{ flexDirection: 'row', gap: spacing.sm, alignItems: 'center' }}>
-                                    <Sparkles size={20} color={colors.primary} />
-                                    <View>
-                                        <Typography variant="body1" weight="600" color={colors.accent}>Autogenerated Documentation Summary</Typography>
-                                        <Typography variant="caption" color={colors.textTertiary}>AI Generated from Session Data</Typography>
-                                    </View>
+                        <Card style={[styles.sectionCard, { backgroundColor: colors.heroBg, borderColor: colors.primary, marginTop: spacing.sm }]}>
+                            <View style={{ flexDirection: 'row', gap: spacing.sm, alignItems: 'center', marginBottom: spacing.sm }}>
+                                <Sparkles size={20} color={colors.primary} />
+                                <View>
+                                    <Typography variant="body1" weight="600" color={colors.accent}>
+                                        Autogenerated Documentation Summary
+                                    </Typography>
+                                    <Typography variant="caption" color={colors.textTertiary}>Autogenerated Documentation</Typography>
                                 </View>
                             </View>
                             <Typography variant="body2" color={colors.textSecondary}>
-                                {'Waiting for finalization... Tap "Export" to generate full document.'}
+                                {'Tap "Export" to generate full structured summary.'}
                             </Typography>
                         </Card>
                     </>
@@ -262,73 +254,22 @@ const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
             flexDirection: 'row', alignItems: 'center', padding: spacing.md, gap: spacing.sm,
             backgroundColor: colors.background, borderBottomWidth: 1, borderBottomColor: colors.border,
         },
-        summaryBar: { marginBottom: spacing.sm, paddingHorizontal: spacing.xs },
+        summaryBar: { marginBottom: spacing.sm },
         container: { padding: spacing.md, gap: spacing.md, paddingBottom: spacing.xxl },
-        mediaGrid: {
-            flexDirection: 'row',
-            flexWrap: 'wrap',
-            gap: spacing.sm,
-            marginBottom: spacing.md,
-        },
-        gridImageContainer: {
-            width: '48%',
-            aspectRatio: 1,
-            borderRadius: radius.md,
-            overflow: 'hidden',
-            position: 'relative',
-        },
-        gridImage: {
-            width: '100%',
-            height: '100%',
-            backgroundColor: colors.secondary,
-        },
-        sectionBlock: {
-            marginBottom: spacing.md,
-            gap: spacing.sm,
-        },
-        styledCard: {
-            padding: spacing.md,
-            borderWidth: 1,
-            borderColor: colors.border,
-            shadowColor: '#000',
-            shadowOffset: { width: 0, height: 2 },
-            shadowOpacity: 0.05,
-            shadowRadius: 4,
-            elevation: 2,
-        },
-        cardHeader: {
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-        },
-        iconCircleSmallAmber: {
-            width: 32,
-            height: 32,
-            borderRadius: 16,
-            backgroundColor: '#FEF3C7',
-            alignItems: 'center',
-            justifyContent: 'center',
-        },
-        waveformRow: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            height: 32,
-            marginTop: spacing.sm,
-            paddingHorizontal: spacing.sm,
-        },
-        waveBar: {
-            width: 3,
-            borderRadius: 2,
-            backgroundColor: colors.primary,
-        },
-        videoBadge: {
-            position: 'absolute', bottom: 8, right: 8, backgroundColor: 'rgba(0,0,0,0.6)',
-            padding: 6, borderRadius: 16
-        },
+        mediaGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.md },
+        gridImageContainer: { width: '48%', aspectRatio: 1, borderRadius: radius.md, overflow: 'hidden' },
+        gridImage: { width: '100%', height: '100%', backgroundColor: colors.secondary },
+        sectionBlock: { gap: spacing.sm, marginBottom: spacing.md },
+        sectionCard: { padding: spacing.md, borderWidth: 1, borderRadius: radius.lg },
+        cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.xs },
+        iconCircle: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+        waveformRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.sm },
+        waveformBars: { flexDirection: 'row', flex: 1, height: 28, alignItems: 'center', justifyContent: 'space-between' },
+        waveBar: { width: 3, borderRadius: 2, backgroundColor: colors.primary },
+        videoBadge: { position: 'absolute', bottom: 8, right: 8, backgroundColor: 'rgba(0,0,0,0.6)', padding: 6, borderRadius: 16 },
         emptyState: { padding: spacing.xl, alignItems: 'center' },
         modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.95)' },
         modalHeader: { width: '100%', alignItems: 'flex-end', paddingRight: spacing.md },
         modalContent: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-        fullMedia: { width: '100%', height: '80%' }
+        fullMedia: { width: '100%', height: '80%' },
     });

@@ -21,6 +21,7 @@ import {
 import { radius, spacing } from '../../src/styles/theme';
 
 function MaterialsRoute({ project, sessions, materials, reload, colors, styles }: any) {
+    const [activeChip, setActiveChip] = useState<'Tags' | 'Pages' | 'Notes'>('Tags');
     const [isAddingMaterial, setIsAddingMaterial] = useState(false);
     const [newMaterialTitle, setNewMaterialTitle] = useState('');
     const [newMaterialContent, setNewMaterialContent] = useState('');
@@ -116,18 +117,28 @@ function MaterialsRoute({ project, sessions, materials, reload, colors, styles }
                 )}
             </View>
 
-            {/* Filter Chips Placeholder */}
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm, marginBottom: spacing.md }}>
-                <View style={{ backgroundColor: colors.secondary, paddingHorizontal: spacing.md, paddingVertical: 6, borderRadius: radius.full }}>
-                    <Typography variant="caption" weight="600" color={colors.primary}>Tags</Typography>
-                </View>
-                <View style={{ backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, paddingHorizontal: spacing.md, paddingVertical: 6, borderRadius: radius.full }}>
-                    <Typography variant="caption" weight="600" color={colors.textSecondary}>Pages</Typography>
-                </View>
-                <View style={{ backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, paddingHorizontal: spacing.md, paddingVertical: 6, borderRadius: radius.full }}>
-                    <Typography variant="caption" weight="600" color={colors.textSecondary}>Notes</Typography>
-                </View>
-            </ScrollView>
+            {/* Filter Chips */}
+            <View style={{ flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md }}>
+                {(['Tags', 'Pages', 'Notes'] as const).map(chip => (
+                    <TouchableOpacity
+                        key={chip}
+                        style={{
+                            backgroundColor: activeChip === chip ? colors.primary : colors.card,
+                            borderWidth: 1,
+                            borderColor: activeChip === chip ? colors.primary : colors.border,
+                            paddingHorizontal: spacing.md,
+                            paddingVertical: 6,
+                            borderRadius: radius.full,
+                        }}
+                        onPress={() => setActiveChip(chip)}
+                    >
+                        <Typography variant="caption" weight="600"
+                            color={activeChip === chip ? '#FFF' : colors.textSecondary}>
+                            {chip}
+                        </Typography>
+                    </TouchableOpacity>
+                ))}
+            </View>
 
             {isAddingMaterial && (
                 <Card style={styles.formCard}>

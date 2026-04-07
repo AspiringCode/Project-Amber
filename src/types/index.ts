@@ -44,6 +44,11 @@ export interface NoteEntry extends BaseEntry {
 
 export type SessionEntry = MediaEntry | AudioEntry | NoteEntry;
 
+export type DraftMediaEntry = Omit<MediaEntry, 'sessionId' | 'projectId'>;
+export type DraftAudioEntry = Omit<AudioEntry, 'sessionId' | 'projectId'>;
+export type DraftNoteEntry = Omit<NoteEntry, 'sessionId' | 'projectId'>;
+export type DraftSessionEntry = DraftMediaEntry | DraftAudioEntry | DraftNoteEntry;
+
 export interface Session {
   id: string;
   projectId: string;
@@ -86,4 +91,11 @@ export type VideoPreference = 'SAVE_ALL' | 'EXTRACT_FRAMES' | 'ASK_EVERY_TIME';
 export interface AppSettings {
   isDarkMode: boolean;
   videoPreference: VideoPreference;
+}
+
+export interface CaptureDraft {
+  title: string;
+  createdAt: number;
+  projectId?: string;
+  entries: DraftSessionEntry[];
 }

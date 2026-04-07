@@ -2,7 +2,7 @@ import { useAudioRecorder, useAudioRecorderState, useAudioPlayer, useAudioPlayer
 import * as ImagePicker from 'expo-image-picker';
 import * as VideoThumbnails from 'expo-video-thumbnails';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft, Camera, Mic, Type, PlayCircle, PauseCircle } from 'lucide-react-native';
+import { ArrowLeft, Camera, Mic, PauseCircle, PlayCircle, Type, Video } from 'lucide-react-native';
 import React, { useEffect, useState, useRef } from 'react';
 import { Alert, Image, ScrollView, StyleSheet, TextInput, View, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -13,13 +13,12 @@ import { Typography } from '../../src/components/Typography';
 import { useAppTheme } from '../../src/styles/ThemeProvider';
 import {
     AudioEntry,
+    CaptureDraft,
+    DraftSessionEntry,
+    finalizeCaptureDraft,
     getProjectById,
-    MediaEntry,
-    NoteEntry,
     Project,
-    saveEntry,
-    saveSession,
-    Session, SessionEntry
+    saveCaptureDraft,
 } from '../../src/store/storage';
 import { radius, spacing } from '../../src/styles/theme';
 
@@ -41,22 +40,6 @@ const loadSpeechModule = (): SpeechRecognitionModule | null => {
 
 const SpeechModule = loadSpeechModule();
 
-function createWaveHeights(seed: string, count: number, minHeight: number, range: number): number[] {
-    const heights: number[] = [];
-    let value = 0;
-
-    for (let i = 0; i < seed.length; i += 1) {
-        value = (value * 31 + seed.charCodeAt(i)) % 9973;
-    }
-
-    for (let i = 0; i < count; i += 1) {
-        value = (value * 37 + 17) % 9973;
-        heights.push(minHeight + (value % range));
-    }
-
-    return heights;
-}
-
 function formatRecordingTime(durationMillis: number): string {
     const totalSeconds = Math.floor(durationMillis / 1000);
     const minutes = Math.floor(totalSeconds / 60).toString().padStart(2, '0');
@@ -70,9 +53,9 @@ export default function SessionCaptureScreen() {
     const styles = createStyles(colors);
 
     const [project, setProject] = useState<Project | null>(null);
-    const [session, setSession] = useState<Session | null>(null);
-    const [entries, setEntries] = useState<SessionEntry[]>([]);
-    const hasSavedSessionRef = useRef(false);
+    const [entries, setEntries] = useState<DraftSessionEntry[]>([]);
+    const [draftCreatedAt] = useState(() => Date.now());
+    const [draftTitle] = useState(() => `Session ${new Date().toLocaleDateString()}`);
 
     // Note State
     const [isAddingNote, setIsAddingNote] = useState(false);
@@ -87,7 +70,7 @@ export default function SessionCaptureScreen() {
     const audioStatus = useAudioPlayerStatus(audioPlayer);
     const isRecording = recorderState.isRecording;
 
-    const handlePlayAudio = (entry: AudioEntry) => {
+    const handlePlayAudio = (entry: Extract<DraftSessionEntry, { type: 'audio' }>) => {
         if (playingEntryId === entry.id) {
             if (audioStatus.playing) {
                 audioPlayer.pause();
@@ -137,28 +120,20 @@ export default function SessionCaptureScreen() {
 
     useEffect(() => {
         async function init() {
-            if (!projectId) return;
-            const p = await getProjectById(projectId);
-            if (p) setProject(p);
+            if (!projectId) {
+                setProject(null);
+                return;
+            }
 
-            // Create session metadata in memory
-            const newSession: Session = {
-                id: `s-${Date.now()}`,
-                projectId: projectId,
-                title: `Session ${new Date().toLocaleDateString()}`,
-                createdAt: Date.now(),
-            };
-            setSession(newSession);
+            const p = await getProjectById(projectId);
+            if (p) {
+                setProject(p);
+            }
         }
         init();
     }, [projectId]);
 
-    const addEntry = async (entry: SessionEntry) => {
-        if (!hasSavedSessionRef.current && session) {
-            await saveSession(session);
-            hasSavedSessionRef.current = true;
-        }
-        await saveEntry(entry);
+    const addEntry = async (entry: DraftSessionEntry) => {
         setEntries(prev => [...prev, entry]);
     };
 
@@ -224,10 +199,6 @@ export default function SessionCaptureScreen() {
         ];
         let createdFrameCount = 0;
 
-        if (!session || !project) {
-            return 0;
-        }
-
         const frameTimes = rawTimes.map((time, index) => {
             const clampedTime = Math.max(0, Math.min(Math.round(time), Math.max(safeDurationMs - 100, 0)));
             return clampedTime + index;
@@ -240,8 +211,6 @@ export default function SessionCaptureScreen() {
                 });
                 await addEntry({
                     id: `e-${Date.now()}-frame-${i + 1}`,
-                    sessionId: session.id,
-                    projectId: project.id,
                     type: 'photo',
                     uri: thumbUri,
                     timestamp: Date.now() + i,
@@ -267,10 +236,8 @@ export default function SessionCaptureScreen() {
             }
         }
 
-        const entry: MediaEntry = {
+        const entry: DraftSessionEntry = {
             id: `e-${Date.now()}`,
-            sessionId: session!.id,
-            projectId: project!.id,
             type: asset.type === 'video' ? 'video' : 'photo',
             uri: asset.uri,
             thumbnailUri: thumbUri,
@@ -294,10 +261,8 @@ export default function SessionCaptureScreen() {
                 const uri = audioRecorder.uri;
                 if (uri) {
                     const transcript = transcriptRef.current.trim();
-                    const entry: AudioEntry = {
+                    const entry: DraftSessionEntry = {
                         id: `e-${Date.now()}`,
-                        sessionId: session!.id,
-                        projectId: project!.id,
                         type: 'audio',
                         uri,
                         timestamp: Date.now(),
@@ -352,10 +317,8 @@ export default function SessionCaptureScreen() {
 
     const handleSaveNote = async () => {
         if (!noteText.trim()) return;
-        const entry: NoteEntry = {
+        const entry: DraftSessionEntry = {
             id: `e-${Date.now()}`,
-            sessionId: session!.id,
-            projectId: project!.id,
             type: 'note',
             text: noteText,
             timestamp: Date.now(),
@@ -365,7 +328,23 @@ export default function SessionCaptureScreen() {
         setIsAddingNote(false);
     };
 
-    if (!project || !session) return null;
+    const handleFinishSession = async () => {
+        const draft: CaptureDraft = {
+            title: draftTitle,
+            createdAt: draftCreatedAt,
+            projectId: project?.id,
+            entries,
+        };
+
+        if (projectId) {
+            const session = await finalizeCaptureDraft(draft, projectId);
+            router.replace(`/session/${session.id}` as any);
+            return;
+        }
+
+        await saveCaptureDraft(draft);
+        router.push('/session/assign' as any);
+    };
 
     return (
         <SafeAreaView style={styles.safeArea}>
@@ -373,7 +352,9 @@ export default function SessionCaptureScreen() {
                 <Button variant="ghost" title="" icon={<ArrowLeft size={24} color={colors.text} />} onPress={() => router.back()} style={{ paddingHorizontal: 0 }} />
                 <View>
                     <Typography variant="h3">Documentation Session</Typography>
-                    <Typography variant="caption" color={colors.textSecondary}>{project.name}</Typography>
+                    <Typography variant="caption" color={colors.textSecondary}>
+                        {project ? project.name : 'Choose the project when you finish'}
+                    </Typography>
                 </View>
             </View>
 
@@ -390,7 +371,7 @@ export default function SessionCaptureScreen() {
 
                     <TouchableOpacity style={styles.captureSquare} onPress={() => handleCaptureMedia('video')} activeOpacity={0.8}>
                         <View style={styles.iconCircle}>
-                            <Camera size={28} color={colors.primary} />
+                            <Video size={28} color={colors.primary} />
                         </View>
                         <Typography variant="body2" weight="600">Video</Typography>
                     </TouchableOpacity>
@@ -443,60 +424,88 @@ export default function SessionCaptureScreen() {
                 {/* Timeline */}
                 <Typography variant="h3" style={{ marginTop: spacing.md, marginBottom: spacing.sm }}>Session Timeline ({entries.length})</Typography>
 
-                {entries.map((entry, index) => (
+                {entries.map((entry) => (
                     <View key={entry.id} style={styles.timelineItem}>
                         <View style={styles.timelineLine} />
                         <View style={[styles.timelineDot, entry.type === 'note' && { backgroundColor: colors.accent }]} />
-                        
-                        <Card style={[styles.entryCard, entry.type === 'note' && { backgroundColor: '#FEF3C7', borderColor: '#FDE68A', borderWidth: 1 }]} noPadding>
-                            <View style={[styles.entryHeader, { borderBottomWidth: 0, paddingBottom: 0 }]}>
-                                <Typography variant="h3">{entry.label || 'Timestamp'}</Typography>
-                                <Typography variant="caption" color={colors.textSecondary} style={{ marginTop: 2 }}>
-                                    {new Date(entry.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • {entry.type.toUpperCase()}
-                                </Typography>
-                            </View>
 
-                            <View style={styles.entryBody}>
-                                {entry.type === 'note' && <Typography variant="body1">{(entry as NoteEntry).text}</Typography>}
-                                {(entry.type === 'photo' || entry.type === 'video') && (
-                                    <View>
-                                        <Image 
-                                            source={{ uri: (entry as MediaEntry).thumbnailUri || (entry as MediaEntry).uri }} 
-                                            style={styles.imagePreview} 
-                                        />
+                        {entry.type === 'audio' && (
+                            <Card style={[styles.entryCard, { backgroundColor: colors.card }]} noPadding>
+                                <View style={styles.entryHeader}>
+                                    <View style={[styles.timestampPill, { backgroundColor: colors.primary }]}>
+                                        <Typography variant="caption" color="#FFF">
+                                            {new Date(entry.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                        </Typography>
                                     </View>
-                                )}
-                                {entry.type === 'audio' && (
-                                    <View>
-                                        {(entry as AudioEntry).transcript ? (
-                                            <Typography variant="body2" color={colors.textSecondary} style={{ marginBottom: spacing.sm }}>
-                                                {(entry as AudioEntry).transcript}
-                                            </Typography>
-                                        ) : null}
-                                        <TouchableOpacity onPress={() => handlePlayAudio(entry as AudioEntry)} activeOpacity={0.7} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
-                                            {playingEntryId === entry.id && audioStatus.playing
-                                                ? <PauseCircle size={28} color={colors.primary} />
-                                                : <PlayCircle size={28} color={colors.primary} />
-                                            }
-                                            <View style={{ flexDirection: 'row', flex: 1, height: 24, alignItems: 'center', justifyContent: 'space-between' }}>
-                                                {createWaveHeights(entry.id, 20, 8, 16).map((height, i) => (
-                                                    <View
-                                                        key={i}
-                                                        style={{
-                                                            width: 4,
-                                                            borderRadius: 2,
-                                                            backgroundColor: colors.primary,
-                                                            opacity: playingEntryId === entry.id && audioStatus.playing ? 0.95 : 0.3,
-                                                            height,
-                                                        }}
-                                                    />
-                                                ))}
-                                            </View>
-                                        </TouchableOpacity>
+                                </View>
+                                <View style={styles.entryBody}>
+                                    <Typography variant="body1" weight="600">{entry.label || 'Audio Note'}</Typography>
+                                    <Typography variant="caption" color={colors.textSecondary}>Audio Transcript</Typography>
+                                    {(entry as AudioEntry).transcript ? (
+                                        <Typography variant="body2" color={colors.textSecondary} style={{ marginTop: spacing.xs, fontStyle: 'italic' }}>
+                                    {(entry as AudioEntry).transcript}
+                                        </Typography>
+                                    ) : null}
+                                    <TouchableOpacity
+                                        onPress={() => handlePlayAudio(entry)}
+                                        style={styles.waveformRow}
+                                        activeOpacity={0.7}
+                                    >
+                                        {playingEntryId === entry.id && audioStatus.playing
+                                            ? <PauseCircle size={26} color={colors.primary} />
+                                            : <PlayCircle size={26} color={colors.primary} />
+                                        }
+                                        <View style={styles.waveformBars}>
+                                            {[...Array(24)].map((_, i) => (
+                                                <View key={i} style={[styles.bar, {
+                                                    height: 6 + (i * 3 % 14),
+                                                    backgroundColor: colors.primary,
+                                                    opacity: playingEntryId === entry.id && audioStatus.playing ? 0.8 : 0.35,
+                                                }]} />
+                                            ))}
+                                        </View>
+                                    </TouchableOpacity>
+                                </View>
+                            </Card>
+                        )}
+
+                        {entry.type === 'note' && (
+                            <Card style={[styles.entryCard, { backgroundColor: colors.noteCardBg, borderColor: colors.tagBg, borderWidth: 1 }]} noPadding>
+                                <View style={styles.entryHeader}>
+                                    <View style={[styles.timestampPill, { backgroundColor: colors.primary }]}>
+                                        <Typography variant="caption" color="#FFF">
+                                            {new Date(entry.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                        </Typography>
                                     </View>
-                                )}
-                            </View>
-                        </Card>
+                                </View>
+                                <View style={styles.entryBody}>
+                                    <Typography variant="body1" weight="600" color={colors.accent}>
+                                        {entry.label || 'Typed Note'}
+                                    </Typography>
+                                    <Typography variant="body2" color={colors.accent} style={{ marginTop: spacing.xs }}>
+                                        {entry.text}
+                                    </Typography>
+                                </View>
+                            </Card>
+                        )}
+
+                        {(entry.type === 'photo' || entry.type === 'video') && (
+                            <Card style={styles.entryCard} noPadding>
+                                <View style={styles.entryHeader}>
+                                    <View style={[styles.timestampPill, { backgroundColor: colors.primary }]}>
+                                        <Typography variant="caption" color="#FFF">
+                                            {new Date(entry.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                        </Typography>
+                                    </View>
+                                </View>
+                                <View style={styles.entryBody}>
+                                    <Image
+                                        source={{ uri: entry.thumbnailUri || entry.uri }}
+                                        style={styles.imagePreview}
+                                    />
+                                </View>
+                            </Card>
+                        )}
                     </View>
                 ))}
 
@@ -505,7 +514,7 @@ export default function SessionCaptureScreen() {
                         title="Finish Session"
                         variant="primary"
                         style={{ marginTop: spacing.xl }}
-                        onPress={() => router.replace(`/session/${session.id}`)}
+                        onPress={() => void handleFinishSession()}
                     />
                 )}
             </ScrollView>
@@ -583,10 +592,27 @@ const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
             marginTop: 20, marginRight: 12, zIndex: 1
         },
         entryCard: { flex: 1 },
-        entryHeader: {
-            padding: spacing.md, paddingBottom: spacing.xs,
-            borderBottomWidth: 1, borderBottomColor: colors.border
+        entryHeader: { padding: spacing.md, paddingBottom: spacing.xs },
+        entryBody: { paddingHorizontal: spacing.md, paddingBottom: spacing.md },
+        timestampPill: {
+            alignSelf: 'flex-start',
+            paddingHorizontal: spacing.sm,
+            paddingVertical: 3,
+            borderRadius: radius.full,
         },
-        entryBody: { padding: spacing.md },
-        imagePreview: { width: '100%', height: 200, borderRadius: radius.md, marginTop: spacing.xs, backgroundColor: colors.secondary },
+        waveformRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: spacing.sm,
+            marginTop: spacing.sm,
+        },
+        waveformBars: {
+            flexDirection: 'row',
+            flex: 1,
+            height: 24,
+            alignItems: 'center',
+            justifyContent: 'space-between',
+        },
+        bar: { width: 3, borderRadius: 2 },
+        imagePreview: { width: '100%', height: 180, borderRadius: radius.md, backgroundColor: colors.secondary },
     });

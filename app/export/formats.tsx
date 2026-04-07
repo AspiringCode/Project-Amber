@@ -1,18 +1,18 @@
 import React, { useCallback, useState } from 'react';
 import { Alert, Modal, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, Plus, Trash2, X } from 'lucide-react-native';
 
-import { Card } from '../../src/components/Card';
 import { Button } from '../../src/components/Button';
+import { Card } from '../../src/components/Card';
 import { Typography } from '../../src/components/Typography';
 import { useAppTheme } from '../../src/styles/ThemeProvider';
 import { radius, spacing } from '../../src/styles/theme';
 import {
+    deleteUserTemplate,
     getUserTemplates,
     saveUserTemplate,
-    deleteUserTemplate,
     UserTemplate,
 } from '../../src/store/storage';
 
@@ -27,7 +27,9 @@ const BUILT_IN_FORMATS = [
 
 export default function ExportFormatsScreen() {
     const { projectId, sessionIds, mode } = useLocalSearchParams<{
-        projectId: string; sessionIds?: string; mode: string;
+        projectId: string;
+        sessionIds?: string;
+        mode: string;
     }>();
     const { colors } = useAppTheme();
     const styles = createStyles(colors);
@@ -48,21 +50,39 @@ export default function ExportFormatsScreen() {
         );
     };
 
+    const resetCreateDraft = () => {
+        setNewName('');
+        setNewFields(['']);
+    };
+
+    const closeCreateModal = () => {
+        resetCreateDraft();
+        setShowCreateModal(false);
+    };
+
     const handleCreateTemplate = async () => {
-        const filledFields = newFields.filter(f => f.trim());
+        const filledFields = newFields
+            .map(field => field.trim())
+            .filter(Boolean);
+
         if (!newName.trim() || filledFields.length === 0) {
             Alert.alert('Missing info', 'Please enter a template name and at least one field.');
             return;
         }
+
         const newTemplate: UserTemplate = {
             id: `ut-${Date.now()}`,
             name: newName.trim(),
-            fields: filledFields.map((label, i) => ({ id: `f-${i}`, label, type: 'multiline' as const })),
+            fields: filledFields.map((label, index) => ({
+                id: `f-${index}`,
+                label,
+                type: 'multiline' as const,
+            })),
             createdAt: Date.now(),
         };
+
         await saveUserTemplate(newTemplate);
-        setNewName('');
-        setNewFields(['']);
+        resetCreateDraft();
         setShowCreateModal(false);
         loadUserTemplates();
     };
@@ -71,7 +91,9 @@ export default function ExportFormatsScreen() {
         Alert.alert('Delete Template', 'Remove this custom template?', [
             { text: 'Cancel', style: 'cancel' },
             {
-                text: 'Delete', style: 'destructive', onPress: async () => {
+                text: 'Delete',
+                style: 'destructive',
+                onPress: async () => {
                     await deleteUserTemplate(id);
                     loadUserTemplates();
                 },
@@ -82,14 +104,13 @@ export default function ExportFormatsScreen() {
     return (
         <SafeAreaView style={styles.safeArea}>
             <View style={styles.header}>
-                <TouchableOpacity onPress={() => router.back()} style={{ padding: 4 }} activeOpacity={0.7}>
+                <TouchableOpacity onPress={() => router.back()} style={styles.iconButton} activeOpacity={0.7}>
                     <ArrowLeft size={24} color={colors.text} />
                 </TouchableOpacity>
                 <Typography variant="h3">Choose Format</Typography>
             </View>
 
             <ScrollView contentContainerStyle={styles.container}>
-                {/* Built-in Formats */}
                 <Typography variant="h3" style={styles.sectionHeader}>Formats</Typography>
                 <View style={styles.grid}>
                     {BUILT_IN_FORMATS.map(fmt => (
@@ -110,7 +131,6 @@ export default function ExportFormatsScreen() {
                     ))}
                 </View>
 
-                {/* Your Templates */}
                 <View style={styles.sectionRow}>
                     <Typography variant="h3" style={styles.sectionHeader}>Your Templates</Typography>
                     <TouchableOpacity
@@ -131,47 +151,43 @@ export default function ExportFormatsScreen() {
                     </Card>
                 ) : (
                     <View style={styles.grid}>
-                        {userTemplates.map(tmpl => (
-                            <TouchableOpacity
-                                key={tmpl.id}
-                                style={[styles.formatCard, { backgroundColor: colors.card, borderColor: colors.border }]}
-                                activeOpacity={0.75}
-                                onPress={() => navigateToPreview(tmpl.id)}
-                            >
+                        {userTemplates.map(template => (
+                            <View key={template.id} style={styles.templateCardWrap}>
+                                <Card style={styles.templateCard} onPress={() => navigateToPreview(template.id)}>
+                                    <Typography style={styles.formatIcon}>📝</Typography>
+                                    <Typography variant="h3" style={styles.formatName} numberOfLines={2}>
+                                        {template.name}
+                                    </Typography>
+                                    <Typography variant="caption" color={colors.textSecondary}>
+                                        {template.fields.length} field{template.fields.length !== 1 ? 's' : ''}
+                                    </Typography>
+                                </Card>
                                 <TouchableOpacity
                                     style={styles.deleteBtn}
-                                    onPress={() => handleDeleteUserTemplate(tmpl.id)}
+                                    onPress={() => handleDeleteUserTemplate(template.id)}
                                     activeOpacity={0.7}
                                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                                 >
                                     <Trash2 size={14} color={colors.danger} />
                                 </TouchableOpacity>
-                                <Typography style={styles.formatIcon}>📝</Typography>
-                                <Typography variant="h3" style={styles.formatName} numberOfLines={2}>
-                                    {tmpl.name}
-                                </Typography>
-                                <Typography variant="caption" color={colors.textSecondary}>
-                                    {tmpl.fields.length} field{tmpl.fields.length !== 1 ? 's' : ''}
-                                </Typography>
-                            </TouchableOpacity>
+                            </View>
                         ))}
                     </View>
                 )}
             </ScrollView>
 
-            {/* Create Template Modal */}
             <Modal visible={showCreateModal} animationType="slide" presentationStyle="pageSheet">
                 <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
-                    <View style={[styles.header, { borderBottomWidth: 1, borderBottomColor: colors.border }]}>
-                        <TouchableOpacity onPress={() => setShowCreateModal(false)} style={{ padding: 4 }}>
+                    <View style={[styles.header, styles.modalHeader]}>
+                        <TouchableOpacity onPress={closeCreateModal} style={styles.iconButton}>
                             <X size={24} color={colors.text} />
                         </TouchableOpacity>
-                        <Typography variant="h3" style={{ flex: 1 }}>Create Template</Typography>
+                        <Typography variant="h3" style={styles.modalTitle}>Create Template</Typography>
                         <Button
                             title="Save"
                             variant="primary"
                             onPress={handleCreateTemplate}
-                            style={{ paddingVertical: 8, paddingHorizontal: 16 }}
+                            style={styles.saveButton}
                         />
                     </View>
                     <ScrollView contentContainerStyle={styles.container}>
@@ -183,23 +199,23 @@ export default function ExportFormatsScreen() {
                             placeholderTextColor={colors.textTertiary}
                             autoFocus
                         />
-                        <Typography variant="h3" style={{ marginBottom: spacing.sm }}>Fields</Typography>
-                        {newFields.map((field, i) => (
-                            <View key={i} style={styles.fieldRow}>
+                        <Typography variant="h3" style={styles.fieldsHeader}>Fields</Typography>
+                        {newFields.map((field, index) => (
+                            <View key={index} style={styles.fieldRow}>
                                 <TextInput
-                                    style={[styles.input, { flex: 1, marginBottom: 0 }]}
-                                    placeholder={`Field ${i + 1} label`}
+                                    style={[styles.input, styles.fieldInput]}
+                                    placeholder={`Field ${index + 1} label`}
                                     value={field}
                                     onChangeText={text => {
                                         const updated = [...newFields];
-                                        updated[i] = text;
+                                        updated[index] = text;
                                         setNewFields(updated);
                                     }}
                                     placeholderTextColor={colors.textTertiary}
                                 />
                                 {newFields.length > 1 && (
                                     <TouchableOpacity
-                                        onPress={() => setNewFields(newFields.filter((_, j) => j !== i))}
+                                        onPress={() => setNewFields(newFields.filter((_, fieldIndex) => fieldIndex !== index))}
                                         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                                     >
                                         <X size={20} color={colors.danger} />
@@ -212,7 +228,7 @@ export default function ExportFormatsScreen() {
                             variant="secondary"
                             icon={<Plus size={18} color={colors.secondaryText} />}
                             onPress={() => setNewFields([...newFields, ''])}
-                            style={{ marginTop: spacing.sm }}
+                            style={styles.addFieldButton}
                         />
                     </ScrollView>
                 </SafeAreaView>
@@ -225,6 +241,7 @@ const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
     StyleSheet.create({
         safeArea: { flex: 1, backgroundColor: colors.background },
         header: { flexDirection: 'row', alignItems: 'center', padding: spacing.md, gap: spacing.md },
+        iconButton: { padding: 4 },
         container: { padding: spacing.md, paddingBottom: spacing.xxl },
         sectionHeader: { marginBottom: spacing.sm },
         sectionRow: {
@@ -235,6 +252,13 @@ const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
         },
         addTemplateBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
         grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.lg },
+        templateCardWrap: {
+            width: '47%',
+            position: 'relative',
+        },
+        templateCard: {
+            width: '100%',
+        },
         formatCard: {
             width: '47%',
             borderRadius: radius.md,
@@ -244,8 +268,17 @@ const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
         },
         formatIcon: { fontSize: 28, marginBottom: spacing.sm },
         formatName: { marginBottom: 4 },
-        deleteBtn: { position: 'absolute', top: spacing.sm, right: spacing.sm },
+        deleteBtn: {
+            position: 'absolute',
+            top: spacing.sm,
+            right: spacing.sm,
+            padding: 2,
+        },
         emptyTemplates: { marginBottom: spacing.lg },
+        modalHeader: { borderBottomWidth: 1, borderBottomColor: colors.border },
+        modalTitle: { flex: 1 },
+        saveButton: { paddingVertical: 8, paddingHorizontal: 16 },
+        fieldsHeader: { marginBottom: spacing.sm },
         input: {
             borderWidth: 1,
             borderColor: colors.border,
@@ -255,5 +288,15 @@ const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
             color: colors.text,
             backgroundColor: colors.background,
         },
-        fieldRow: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.sm, alignItems: 'center' },
+        fieldRow: {
+            flexDirection: 'row',
+            gap: spacing.sm,
+            marginBottom: spacing.sm,
+            alignItems: 'center',
+        },
+        fieldInput: {
+            flex: 1,
+            marginBottom: 0,
+        },
+        addFieldButton: { marginTop: spacing.sm },
     });

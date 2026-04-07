@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 
-import { AppSettings, MaterialReference, Project, Session, SessionEntry, Template, UserTemplate } from '../types';
+import { AppSettings, CaptureDraft, MaterialReference, Project, Session, SessionEntry, Template, UserTemplate } from '../types';
 export * from '../types';
 
 // Mock initial templates
@@ -32,6 +32,7 @@ export const KEYS = {
     MATERIALS: '@amber_materials',
     SETTINGS: '@amber_settings',
     USER_TEMPLATES: '@amber_user_templates',
+    CAPTURE_DRAFT: '@amber_capture_draft',
 };
 
 export type StorageSummary = {
@@ -263,6 +264,57 @@ export const saveUserTemplate = async (template: UserTemplate): Promise<void> =>
 export const deleteUserTemplate = async (id: string): Promise<void> => {
     const templates = await getUserTemplates();
     await saveItems(KEYS.USER_TEMPLATES, templates.filter(t => t.id !== id));
+};
+
+// Capture Draft
+export const getCaptureDraft = async (): Promise<CaptureDraft | null> => {
+    try {
+        const json = await AsyncStorage.getItem(KEYS.CAPTURE_DRAFT);
+        return json ? JSON.parse(json) as CaptureDraft : null;
+    } catch (error) {
+        console.error('Error getting capture draft', error);
+        return null;
+    }
+};
+
+export const saveCaptureDraft = async (draft: CaptureDraft): Promise<void> => {
+    try {
+        await AsyncStorage.setItem(KEYS.CAPTURE_DRAFT, JSON.stringify(draft));
+    } catch (error) {
+        console.error('Error saving capture draft', error);
+    }
+};
+
+export const clearCaptureDraft = async (): Promise<void> => {
+    try {
+        await AsyncStorage.removeItem(KEYS.CAPTURE_DRAFT);
+    } catch (error) {
+        console.error('Error clearing capture draft', error);
+    }
+};
+
+export const finalizeCaptureDraft = async (draft: CaptureDraft, projectId: string): Promise<Session> => {
+    const session: Session = {
+        id: `s-${Date.now()}`,
+        projectId,
+        title: draft.title,
+        createdAt: draft.createdAt,
+    };
+
+    await saveSession(session);
+
+    for (const draftEntry of draft.entries) {
+        const entry: SessionEntry = {
+            ...draftEntry,
+            sessionId: session.id,
+            projectId,
+        } as SessionEntry;
+        await saveEntry(entry);
+    }
+
+    await clearCaptureDraft();
+
+    return session;
 };
 
 // Initialize Mock Data if empty
