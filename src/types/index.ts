@@ -64,6 +64,14 @@ export interface Template {
   fields: TemplateField[];
 }
 
+export interface UserTemplate {
+  id: string;
+  name: string;
+  description?: string;
+  fields: TemplateField[];
+  createdAt: number;
+}
+
 export interface MaterialReference {
   id: string;
   projectId: string;

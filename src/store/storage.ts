@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 
-import { AppSettings, MaterialReference, Project, Session, SessionEntry, Template } from '../types';
+import { AppSettings, MaterialReference, Project, Session, SessionEntry, Template, UserTemplate } from '../types';
 export * from '../types';
 
 // Mock initial templates
@@ -31,6 +31,7 @@ export const KEYS = {
     ENTRIES: '@amber_entries',
     MATERIALS: '@amber_materials',
     SETTINGS: '@amber_settings',
+    USER_TEMPLATES: '@amber_user_templates',
 };
 
 export type StorageSummary = {
@@ -247,6 +248,21 @@ export const saveMaterial = async (material: MaterialReference): Promise<void> =
     const materials = await getMaterials();
     materials.push(material);
     await saveItems(KEYS.MATERIALS, materials);
+};
+
+// User Templates
+export const getUserTemplates = () => getItems<UserTemplate>(KEYS.USER_TEMPLATES);
+
+export const saveUserTemplate = async (template: UserTemplate): Promise<void> => {
+    const templates = await getUserTemplates();
+    const idx = templates.findIndex(t => t.id === template.id);
+    if (idx >= 0) templates[idx] = template; else templates.push(template);
+    await saveItems(KEYS.USER_TEMPLATES, templates);
+};
+
+export const deleteUserTemplate = async (id: string): Promise<void> => {
+    const templates = await getUserTemplates();
+    await saveItems(KEYS.USER_TEMPLATES, templates.filter(t => t.id !== id));
 };
 
 // Initialize Mock Data if empty
