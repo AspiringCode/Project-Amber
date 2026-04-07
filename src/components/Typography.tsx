@@ -1,6 +1,8 @@
 import React from 'react';
 import { Text, TextProps } from 'react-native';
-import { colors, typography } from '../styles/theme';
+
+import { useAppTheme } from '../styles/ThemeProvider';
+import { typography } from '../styles/theme';
 
 interface TypographyProps extends TextProps {
     variant?: 'h1' | 'h2' | 'h3' | 'body1' | 'body2' | 'caption';
@@ -12,17 +14,20 @@ interface TypographyProps extends TextProps {
 export const Typography: React.FC<TypographyProps> = ({
     children,
     variant = 'body1',
-    color = colors.text,
+    color,
     weight,
     align,
     style,
     ...props
 }) => {
+    const { colors } = useAppTheme();
+    const resolvedColor = color ?? colors.text;
+
     return (
         <Text
             style={[
                 typography[variant],
-                { color },
+                { color: resolvedColor },
                 weight && { fontWeight: weight },
                 align && { textAlign: align },
                 style,

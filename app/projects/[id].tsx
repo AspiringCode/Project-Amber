@@ -8,7 +8,9 @@ import { TabView, TabBar } from 'react-native-tab-view';
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
 import { Typography } from '../../src/components/Typography';
+import { useAppTheme } from '../../src/styles/ThemeProvider';
 import {
+    getEntries,
     MaterialReference,
     Project, Session, Todo,
     getMaterialsForProject,
@@ -16,9 +18,9 @@ import {
     saveMaterial, updateProjectTodos,
     saveSession, deleteSession, getSessionSizeMb
 } from '../../src/store/storage';
-import { colors, radius, spacing } from '../../src/styles/theme';
+import { radius, spacing } from '../../src/styles/theme';
 
-function MaterialsRoute({ project, sessions, materials, reload }: any) {
+function MaterialsRoute({ project, sessions, materials, reload, colors, styles }: any) {
     const [isAddingMaterial, setIsAddingMaterial] = useState(false);
     const [newMaterialTitle, setNewMaterialTitle] = useState('');
     const [newMaterialContent, setNewMaterialContent] = useState('');
@@ -151,7 +153,7 @@ function MaterialsRoute({ project, sessions, materials, reload }: any) {
                                 <Typography variant="body1" weight="600">{mat.title}</Typography>
                                 <Typography
                                     variant="body2"
-                                    color={mat.type === 'link' ? colors.primaryText : colors.textSecondary}
+                                    color={mat.type === 'link' ? colors.primary : colors.textSecondary}
                                     style={mat.type === 'link' ? { textDecorationLine: 'underline' } : {}}
                                     numberOfLines={1}
                                 >
@@ -166,7 +168,7 @@ function MaterialsRoute({ project, sessions, materials, reload }: any) {
     );
 }
 
-function PlannerRoute({ project, reload }: any) {
+function PlannerRoute({ project, reload, colors, styles }: any) {
     const [todos, setTodos] = useState<Todo[]>(project.todos || []);
     const [newTodo, setNewTodo] = useState('');
 
@@ -231,20 +233,15 @@ function PlannerRoute({ project, reload }: any) {
     );
 }
 
-function VisualizationsRoute({ sessions, project }: any) {
-    // Generate a mocked Time vs Sessions bar chart
-    // For MVP, we'll just plot the last 7 sessions by "duration" or entry count.
-    // We mock "time" with standard heights.
-    
-    // Reverse sessions so oldest is first (left to right)
-    const chartData = [...sessions].reverse().slice(-10);
+function VisualizationsRoute({ chartData, project, colors, styles }: any) {
+    const maxEntryCount = Math.max(...chartData.map((session: any) => session.entryCount), 1);
 
     return (
         <ScrollView contentContainerStyle={styles.container}>
             <Card style={styles.chartCard}>
                 <Typography variant="h3">Timeline Activity</Typography>
                 <Typography variant="caption" color={colors.textSecondary} style={{ marginBottom: spacing.xl }}>
-                    Input events across recent sessions
+                    Entry counts across recent sessions
                 </Typography>
 
                 <View style={styles.chartContainer}>
@@ -253,14 +250,16 @@ function VisualizationsRoute({ sessions, project }: any) {
                             <Typography variant="body2" color={colors.textSecondary}>Not enough data to graph.</Typography>
                         </View>
                     ) : (
-                        chartData.map((session: Session, index: number) => {
-                            // Mock height based on title length or random for visualization
-                            const mockHeight = 40 + (session.title.length * 5) % 100;
+                        chartData.map((session: { id: string; label: string; entryCount: number }, index: number) => {
+                            const chartHeight = Math.max(12, (session.entryCount / maxEntryCount) * 120);
                             return (
                                 <View key={session.id} style={styles.barWrapper}>
-                                    <View style={[styles.bar, { height: mockHeight }]} />
+                                    <Typography variant="caption" color={colors.textSecondary}>
+                                        {session.entryCount}
+                                    </Typography>
+                                    <View style={[styles.bar, { height: chartHeight }]} />
                                     <Typography variant="caption" color={colors.textSecondary} style={{ marginTop: 4, fontSize: 10 }}>
-                                        S{index + 1}
+                                        {session.label || `S${index + 1}`}
                                     </Typography>
                                 </View>
                             )
@@ -272,7 +271,7 @@ function VisualizationsRoute({ sessions, project }: any) {
             <Card style={styles.chartCard}>
                 <Typography variant="h3">Completion Ratio</Typography>
                 <Typography variant="caption" color={colors.textSecondary} style={{ marginBottom: spacing.md }}>
-                    To-Do's vs Finished
+                    {'To-Dos vs Finished'}
                 </Typography>
                 <View style={styles.progressTrack}>
                     <View style={[styles.progressFill, { width: project.todos && project.todos.length ? `${(project.todos.filter((t: Todo) => t.completed).length / project.todos.length) * 100}%` : '0%' }]} />
@@ -291,10 +290,13 @@ function VisualizationsRoute({ sessions, project }: any) {
 export default function ProjectDetailScreen() {
     const { id } = useLocalSearchParams<{ id: string }>();
     const layout = useWindowDimensions();
+    const { colors } = useAppTheme();
+    const styles = createStyles(colors);
 
     const [project, setProject] = useState<Project | null>(null);
     const [sessions, setSessions] = useState<Session[]>([]);
     const [materials, setMaterials] = useState<MaterialReference[]>([]);
+    const [sessionEntryCounts, setSessionEntryCounts] = useState<Record<string, number>>({});
 
     const [index, setIndex] = useState(0);
     const [routes] = useState([
@@ -303,32 +305,50 @@ export default function ProjectDetailScreen() {
         { key: 'visualizations', title: 'Insights' },
     ]);
 
-    const loadData = async () => {
+    const loadData = useCallback(async () => {
         if (!id) return;
         const p = await getProjectById(id);
         if (p) {
             setProject(p);
-            const s = await getSessionsForProject(p.id);
+            const [s, m, entries] = await Promise.all([
+                getSessionsForProject(p.id),
+                getMaterialsForProject(p.id),
+                getEntries(),
+            ]);
             setSessions(s);
-            const m = await getMaterialsForProject(p.id);
             setMaterials(m);
-        }
-    };
 
-    useFocusEffect(
-        useCallback(() => {
-            loadData();
-        }, [id])
-    );
+            const counts = entries.reduce<Record<string, number>>((acc, entry) => {
+                if (entry.projectId === p.id) {
+                    acc[entry.sessionId] = (acc[entry.sessionId] || 0) + 1;
+                }
+                return acc;
+            }, {});
+            setSessionEntryCounts(counts);
+        }
+    }, [id]);
+
+    useFocusEffect(useCallback(() => {
+        loadData();
+    }, [loadData]));
+
+    const chartData = [...sessions]
+        .reverse()
+        .slice(-10)
+        .map((session, index) => ({
+            id: session.id,
+            label: `S${index + 1}`,
+            entryCount: sessionEntryCounts[session.id] || 0,
+        }));
 
     const renderScene = ({ route }: any) => {
         switch (route.key) {
             case 'materials':
-                return <MaterialsRoute project={project} sessions={sessions} materials={materials} reload={loadData} />;
+                return <MaterialsRoute project={project} sessions={sessions} materials={materials} reload={loadData} colors={colors} styles={styles} />;
             case 'planner':
-                return <PlannerRoute project={project} reload={loadData} />;
+                return <PlannerRoute project={project} reload={loadData} colors={colors} styles={styles} />;
             case 'visualizations':
-                return <VisualizationsRoute project={project} sessions={sessions} />;
+                return <VisualizationsRoute project={project} chartData={chartData} colors={colors} styles={styles} />;
             default:
                 return null;
         }
@@ -389,7 +409,7 @@ export default function ProjectDetailScreen() {
                             {...props}
                             indicatorStyle={{ backgroundColor: colors.primary }}
                             style={{ backgroundColor: colors.card, elevation: 0, borderBottomWidth: 1, borderBottomColor: colors.border }}
-                            activeColor={colors.primaryText}
+                            activeColor={colors.primary}
                             inactiveColor={colors.textSecondary}
                         />
                     )}
@@ -399,36 +419,35 @@ export default function ProjectDetailScreen() {
     );
 }
 
-const styles = StyleSheet.create({
-    safeArea: { flex: 1, backgroundColor: colors.background },
-    header: {
-        flexDirection: 'row', alignItems: 'center', padding: spacing.md, gap: spacing.sm,
-        backgroundColor: colors.background, borderBottomWidth: 1, borderBottomColor: colors.border,
-    },
-    container: { padding: spacing.md, gap: spacing.md },
-    infoCard: { marginBottom: 0 },
-    sectionTitle: { marginTop: spacing.sm, marginBottom: spacing.xs },
-    sectionHeaderRow: {
-        flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-        marginTop: spacing.md, marginBottom: spacing.xs,
-    },
-    itemCard: { marginBottom: spacing.xs },
-    formCard: { marginBottom: spacing.sm, backgroundColor: colors.secondary },
-    input: {
-        borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm,
-        padding: spacing.md, marginBottom: spacing.md, color: colors.text, backgroundColor: colors.card
-    },
-    formActions: { flexDirection: 'row', gap: spacing.md },
-    
-    // Planner specific
-    addTodoRow: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
-    todoItem: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.border },
-    
-    // Chart specific
-    chartCard: { padding: spacing.lg, paddingBottom: spacing.xl },
-    chartContainer: { flexDirection: 'row', height: 150, alignItems: 'flex-end', justifyContent: 'space-around', paddingTop: spacing.xl },
-    barWrapper: { alignItems: 'center', flex: 1 },
-    bar: { width: 20, backgroundColor: colors.primary, borderRadius: 4, minHeight: 4, opacity: 0.8 },
-    progressTrack: { height: 12, backgroundColor: colors.secondary, borderRadius: 6, overflow: 'hidden' },
-    progressFill: { height: '100%', backgroundColor: colors.success, borderRadius: 6 },
-});
+const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
+    StyleSheet.create({
+        safeArea: { flex: 1, backgroundColor: colors.background },
+        header: {
+            flexDirection: 'row', alignItems: 'center', padding: spacing.md, gap: spacing.sm,
+            backgroundColor: colors.background, borderBottomWidth: 1, borderBottomColor: colors.border,
+        },
+        container: { padding: spacing.md, gap: spacing.md },
+        infoCard: { marginBottom: 0 },
+        sectionTitle: { marginTop: spacing.sm, marginBottom: spacing.xs },
+        sectionHeaderRow: {
+            flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+            marginTop: spacing.md, marginBottom: spacing.xs,
+        },
+        itemCard: { marginBottom: spacing.xs },
+        formCard: { marginBottom: spacing.sm, backgroundColor: colors.secondary },
+        input: {
+            borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm,
+            padding: spacing.md, marginBottom: spacing.md, color: colors.text, backgroundColor: colors.card
+        },
+        formActions: { flexDirection: 'row', gap: spacing.md },
+        
+        addTodoRow: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
+        todoItem: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.border },
+        
+        chartCard: { padding: spacing.lg, paddingBottom: spacing.xl },
+        chartContainer: { flexDirection: 'row', height: 170, alignItems: 'flex-end', justifyContent: 'space-around', paddingTop: spacing.xl },
+        barWrapper: { alignItems: 'center', flex: 1, gap: spacing.xs },
+        bar: { width: 20, backgroundColor: colors.primary, borderRadius: 4, minHeight: 4, opacity: 0.8 },
+        progressTrack: { height: 12, backgroundColor: colors.secondary, borderRadius: 6, overflow: 'hidden' },
+        progressFill: { height: '100%', backgroundColor: colors.success, borderRadius: 6 },
+    });

@@ -1,31 +1,34 @@
-import React, { useEffect, useState } from 'react';
-import { StyleSheet, View, Switch, Alert } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { Alert, StyleSheet, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
-import { LogOut, Moon, Sun, Video } from 'lucide-react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { Database, ListTree, LogOut, Moon, Plus, Sun, Trash2, Video } from 'lucide-react-native';
 
 import { Card } from '../../src/components/Card';
 import { Typography } from '../../src/components/Typography';
 import { Button } from '../../src/components/Button';
-import { colors, spacing } from '../../src/styles/theme';
-import { AppSettings, getSettings, saveSettings, VideoPreference } from '../../src/store/storage';
+import { useAppTheme } from '../../src/styles/ThemeProvider';
+import { spacing } from '../../src/styles/theme';
+import { addSampleContent, clearStoredContent, getStorageSummary, type StorageSummary } from '../../src/store/storage';
 
 export default function SettingsScreen() {
-    const [settings, setSettings] = useState<AppSettings | null>(null);
+    const { colors, settings, updateSetting } = useAppTheme();
+    const styles = createStyles(colors);
+    const [storageSummary, setStorageSummary] = useState<StorageSummary>({
+        projects: 0,
+        sessions: 0,
+        entries: 0,
+        materials: 0,
+    });
+    const [isStorageBusy, setIsStorageBusy] = useState(false);
 
-    useEffect(() => {
-        (async () => {
-            const s = await getSettings();
-            setSettings(s);
-        })();
+    const loadStorageSummary = useCallback(async () => {
+        setStorageSummary(await getStorageSummary());
     }, []);
 
-    const updateSetting = async (key: keyof AppSettings, value: any) => {
-        if (!settings) return;
-        const newSettings = { ...settings, [key]: value };
-        setSettings(newSettings);
-        await saveSettings(newSettings);
-    };
+    useFocusEffect(useCallback(() => {
+        loadStorageSummary();
+    }, [loadStorageSummary]));
 
     const handleLogout = () => {
         Alert.alert('Logout', 'You have been logged out (Mock).', [
@@ -33,7 +36,40 @@ export default function SettingsScreen() {
         ]);
     };
 
-    if (!settings) return null;
+    const handleAddSampleContent = async () => {
+        setIsStorageBusy(true);
+        try {
+            await addSampleContent();
+            await loadStorageSummary();
+            Alert.alert('Storage Updated', 'Sample content was added.');
+        } finally {
+            setIsStorageBusy(false);
+        }
+    };
+
+    const handleClearStorage = () => {
+        Alert.alert(
+            'Delete Stored Content',
+            'This will delete all projects, sessions, entries, materials, and saved exports. Theme and video settings will be kept.',
+            [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                    text: 'Delete',
+                    style: 'destructive',
+                    onPress: async () => {
+                        setIsStorageBusy(true);
+                        try {
+                            await clearStoredContent();
+                            await loadStorageSummary();
+                            Alert.alert('Storage Cleared', 'All stored content was deleted.');
+                        } finally {
+                            setIsStorageBusy(false);
+                        }
+                    },
+                },
+            ]
+        );
+    };
 
     return (
         <SafeAreaView style={styles.safeArea}>
@@ -46,7 +82,7 @@ export default function SettingsScreen() {
                             {settings.isDarkMode ? <Moon size={24} color={colors.textSecondary} /> : <Sun size={24} color={colors.textSecondary} />}
                             <View>
                                 <Typography variant="h3">Dark Mode</Typography>
-                                <Typography variant="caption" color={colors.textSecondary}>App requires restart to apply.</Typography>
+                                <Typography variant="caption" color={colors.textSecondary}>Applies immediately.</Typography>
                             </View>
                         </View>
                         <Switch
@@ -90,6 +126,63 @@ export default function SettingsScreen() {
                     </View>
                 </Card>
 
+                <Card style={styles.settingCard}>
+                    <View style={styles.settingRow}>
+                        <View style={styles.settingIconText}>
+                            <Database size={24} color={colors.textSecondary} />
+                            <View>
+                                <Typography variant="h3">Storage</Typography>
+                                <Typography variant="caption" color={colors.textSecondary}>Add or delete stored app content.</Typography>
+                            </View>
+                        </View>
+                    </View>
+
+                    <View style={styles.storageStatsRow}>
+                        <View style={styles.storageStat}>
+                            <Typography variant="h3">{storageSummary.projects}</Typography>
+                            <Typography variant="caption" color={colors.textSecondary}>Projects</Typography>
+                        </View>
+                        <View style={styles.storageStat}>
+                            <Typography variant="h3">{storageSummary.sessions}</Typography>
+                            <Typography variant="caption" color={colors.textSecondary}>Sessions</Typography>
+                        </View>
+                        <View style={styles.storageStat}>
+                            <Typography variant="h3">{storageSummary.entries}</Typography>
+                            <Typography variant="caption" color={colors.textSecondary}>Entries</Typography>
+                        </View>
+                        <View style={styles.storageStat}>
+                            <Typography variant="h3">{storageSummary.materials}</Typography>
+                            <Typography variant="caption" color={colors.textSecondary}>Materials</Typography>
+                        </View>
+                    </View>
+
+                    <View style={styles.optionsRow}>
+                        <Button
+                            title="Manage by Project or Session"
+                            icon={<ListTree size={18} color={colors.secondaryText} />}
+                            variant="secondary"
+                            onPress={() => router.push('/storage' as never)}
+                            disabled={isStorageBusy}
+                        />
+                        <Button
+                            title="Add Sample Content"
+                            icon={<Plus size={18} color={colors.primaryText} />}
+                            variant="primary"
+                            onPress={handleAddSampleContent}
+                            loading={isStorageBusy}
+                            disabled={isStorageBusy}
+                        />
+                        <Button
+                            title="Delete All Content"
+                            icon={<Trash2 size={18} color="#FFFFFF" />}
+                            variant="danger"
+                            onPress={handleClearStorage}
+                            loading={isStorageBusy}
+                            disabled={isStorageBusy}
+                        />
+                    </View>
+                </Card>
+
                 <View style={{ flex: 1 }} />
 
                 <Button
@@ -104,12 +197,23 @@ export default function SettingsScreen() {
     );
 }
 
-const styles = StyleSheet.create({
-    safeArea: { flex: 1, backgroundColor: colors.background },
-    container: { padding: spacing.lg, gap: spacing.md, flex: 1 },
-    settingCard: { padding: spacing.md, marginBottom: spacing.sm },
-    settingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    settingIconText: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flex: 1 },
-    optionsRow: { flexDirection: 'column', gap: spacing.sm, marginTop: spacing.md },
-    optionBtn: { paddingVertical: spacing.xs }
-});
+const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
+    StyleSheet.create({
+        safeArea: { flex: 1, backgroundColor: colors.background },
+        container: { padding: spacing.lg, gap: spacing.md, flex: 1 },
+        settingCard: { padding: spacing.md, marginBottom: spacing.sm },
+        settingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+        settingIconText: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flex: 1 },
+        optionsRow: { flexDirection: 'column', gap: spacing.sm, marginTop: spacing.md },
+        optionBtn: { paddingVertical: spacing.xs },
+        storageStatsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md },
+        storageStat: {
+            flexGrow: 1,
+            minWidth: '22%',
+            paddingVertical: spacing.sm,
+            paddingHorizontal: spacing.sm,
+            borderRadius: 12,
+            backgroundColor: colors.secondary,
+            alignItems: 'center',
+        },
+    });

@@ -8,10 +8,13 @@ import Swipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
 import { Typography } from '../../src/components/Typography';
+import { useAppTheme } from '../../src/styles/ThemeProvider';
 import { getProjects, Project, saveProject, deleteProject, archiveProject } from '../../src/store/storage';
-import { colors, radius, spacing } from '../../src/styles/theme';
+import { radius, spacing } from '../../src/styles/theme';
 
 export default function ProjectsScreen() {
+    const { colors } = useAppTheme();
+    const styles = createStyles(colors);
     const [allProjects, setAllProjects] = useState<Project[]>([]);
     const [showArchived, setShowArchived] = useState(false);
     const [isCreating, setIsCreating] = useState(false);
@@ -212,81 +215,83 @@ export default function ProjectsScreen() {
     );
 }
 
-const styles = StyleSheet.create({
-    safeArea: {
-        flex: 1,
-        backgroundColor: colors.background,
-    },
-    header: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        padding: spacing.md,
-        gap: spacing.sm,
-        backgroundColor: colors.background,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.border,
-    },
-    headerAddBtn: {
-        width: 36,
-        height: 36,
-        borderRadius: 18,
-        padding: 0,
-        minHeight: 0,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    container: {
-        padding: spacing.md,
-        gap: spacing.md,
-        paddingBottom: spacing.xxl,
-    },
-    createCard: {
-        marginBottom: spacing.sm,
-    },
-    input: {
-        borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: radius.sm,
-        padding: spacing.md,
-        marginBottom: spacing.md,
-        color: colors.text,
-    },
-    textArea: {
-        minHeight: 80,
-        textAlignVertical: 'top',
-    },
-    createActions: {
-        flexDirection: 'row',
-        gap: spacing.md,
-    },
-    projectCard: {
-        marginBottom: spacing.xs,
-    },
-    emptyState: {
-        padding: spacing.xl,
-        alignItems: 'center',
-        marginTop: spacing.xl,
-    },
-    deleteAction: {
-        justifyContent: 'center',
-        alignItems: 'flex-end',
-        width: 80,
-        height: '100%',
-        paddingRight: spacing.sm,
-    },
-    archiveAction: {
-        justifyContent: 'center',
-        alignItems: 'flex-start',
-        width: 80,
-        height: '100%',
-        paddingLeft: spacing.sm,
-    },
-    actionButton: {
-        width: 50,
-        height: 50,
-        borderRadius: 25,
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: 0,
-    },
-});
+const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
+    StyleSheet.create({
+        safeArea: {
+            flex: 1,
+            backgroundColor: colors.background,
+        },
+        header: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            padding: spacing.md,
+            gap: spacing.sm,
+            backgroundColor: colors.background,
+            borderBottomWidth: 1,
+            borderBottomColor: colors.border,
+        },
+        headerAddBtn: {
+            width: 36,
+            height: 36,
+            borderRadius: 18,
+            padding: 0,
+            minHeight: 0,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        container: {
+            padding: spacing.md,
+            gap: spacing.md,
+            paddingBottom: spacing.xxl,
+        },
+        createCard: {
+            marginBottom: spacing.sm,
+        },
+        input: {
+            borderWidth: 1,
+            borderColor: colors.border,
+            borderRadius: radius.sm,
+            padding: spacing.md,
+            marginBottom: spacing.md,
+            color: colors.text,
+            backgroundColor: colors.card,
+        },
+        textArea: {
+            minHeight: 80,
+            textAlignVertical: 'top',
+        },
+        createActions: {
+            flexDirection: 'row',
+            gap: spacing.md,
+        },
+        projectCard: {
+            marginBottom: spacing.xs,
+        },
+        emptyState: {
+            padding: spacing.xl,
+            alignItems: 'center',
+            marginTop: spacing.xl,
+        },
+        deleteAction: {
+            justifyContent: 'center',
+            alignItems: 'flex-end',
+            width: 80,
+            height: '100%',
+            paddingRight: spacing.sm,
+        },
+        archiveAction: {
+            justifyContent: 'center',
+            alignItems: 'flex-start',
+            width: 80,
+            height: '100%',
+            paddingLeft: spacing.sm,
+        },
+        actionButton: {
+            width: 50,
+            height: 50,
+            borderRadius: 25,
+            justifyContent: 'center',
+            alignItems: 'center',
+            padding: 0,
+        },
+    });

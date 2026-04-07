@@ -9,11 +9,30 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
 import { Typography } from '../../src/components/Typography';
+import { useAppTheme } from '../../src/styles/ThemeProvider';
 import { AudioEntry, MediaEntry, NoteEntry, Session, SessionEntry, getEntriesForSession, getSessionById } from '../../src/store/storage';
-import { colors, radius, spacing } from '../../src/styles/theme';
+import { radius, spacing } from '../../src/styles/theme';
+
+function createWaveHeights(seed: string, count: number, minHeight: number, range: number): number[] {
+    const heights: number[] = [];
+    let value = 0;
+
+    for (let i = 0; i < seed.length; i += 1) {
+        value = (value * 31 + seed.charCodeAt(i)) % 9973;
+    }
+
+    for (let i = 0; i < count; i += 1) {
+        value = (value * 37 + 17) % 9973;
+        heights.push(minHeight + (value % range));
+    }
+
+    return heights;
+}
 
 export default function SessionDetailScreen() {
     const { id } = useLocalSearchParams<{ id: string }>();
+    const { colors } = useAppTheme();
+    const styles = createStyles(colors);
     const [session, setSession] = useState<Session | null>(null);
     const [entries, setEntries] = useState<SessionEntry[]>([]);
     
@@ -36,6 +55,12 @@ export default function SessionDetailScreen() {
         }
     };
 
+    React.useEffect(() => {
+        if (audioStatus.didJustFinish) {
+            setPlayingEntryId(null);
+        }
+    }, [audioStatus.didJustFinish]);
+
     // Modal State
     const [modalVisible, setModalVisible] = useState(false);
     const [modalMedia, setModalMedia] = useState<MediaEntry | null>(null);
@@ -44,7 +69,7 @@ export default function SessionDetailScreen() {
         p.loop = true;
     });
 
-    const loadData = async () => {
+    const loadData = useCallback(async () => {
         if (!id) return;
         const s = await getSessionById(id);
         if (s) {
@@ -52,13 +77,11 @@ export default function SessionDetailScreen() {
             const e = await getEntriesForSession(s.id);
             setEntries(e);
         }
-    };
+    }, [id]);
 
-    useFocusEffect(
-        useCallback(() => {
-            loadData();
-        }, [id])
-    );
+    useFocusEffect(useCallback(() => {
+        loadData();
+    }, [loadData]));
 
     if (!session) return null;
 
@@ -139,8 +162,17 @@ export default function SessionDetailScreen() {
                                                 : <PlayCircle size={28} color={colors.primary} />
                                             }
                                             <View style={{ flexDirection: 'row', flex: 1, height: 24, alignItems: 'center', justifyContent: 'space-between', marginLeft: spacing.sm }}>
-                                                {[...Array(30)].map((_, i) => (
-                                                    <View key={i} style={[styles.waveBar, { height: 8 + Math.random() * 16, opacity: playingEntryId === entry.id && audioStatus.playing ? 0.6 + Math.random() * 0.4 : 0.3 }]} />
+                                                {createWaveHeights(entry.id, 30, 8, 16).map((height, i) => (
+                                                    <View
+                                                        key={i}
+                                                        style={[
+                                                            styles.waveBar,
+                                                            {
+                                                                height,
+                                                                opacity: playingEntryId === entry.id && audioStatus.playing ? 0.95 : 0.3,
+                                                            },
+                                                        ]}
+                                                    />
                                                 ))}
                                             </View>
                                         </TouchableOpacity>
@@ -183,7 +215,7 @@ export default function SessionDetailScreen() {
                                 </View>
                             </View>
                             <Typography variant="body2" color={colors.textSecondary}>
-                                Waiting for finalization... Tap "Export" to generate full document.
+                                {'Waiting for finalization... Tap "Export" to generate full document.'}
                             </Typography>
                         </Card>
                     </>
@@ -223,79 +255,80 @@ export default function SessionDetailScreen() {
     );
 }
 
-const styles = StyleSheet.create({
-    safeArea: { flex: 1, backgroundColor: colors.background },
-    header: {
-        flexDirection: 'row', alignItems: 'center', padding: spacing.md, gap: spacing.sm,
-        backgroundColor: colors.background, borderBottomWidth: 1, borderBottomColor: colors.border,
-    },
-    summaryBar: { marginBottom: spacing.sm, paddingHorizontal: spacing.xs },
-    container: { padding: spacing.md, gap: spacing.md, paddingBottom: spacing.xxl },
-    mediaGrid: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: spacing.sm,
-        marginBottom: spacing.md,
-    },
-    gridImageContainer: {
-        width: '48%',
-        aspectRatio: 1,
-        borderRadius: radius.md,
-        overflow: 'hidden',
-        position: 'relative',
-    },
-    gridImage: {
-        width: '100%',
-        height: '100%',
-        backgroundColor: colors.secondary,
-    },
-    sectionBlock: {
-        marginBottom: spacing.md,
-        gap: spacing.sm,
-    },
-    styledCard: {
-        padding: spacing.md,
-        borderWidth: 1,
-        borderColor: colors.border,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.05,
-        shadowRadius: 4,
-        elevation: 2,
-    },
-    cardHeader: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-    },
-    iconCircleSmallAmber: {
-        width: 32,
-        height: 32,
-        borderRadius: 16,
-        backgroundColor: '#FEF3C7',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    waveformRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        height: 32,
-        marginTop: spacing.sm,
-        paddingHorizontal: spacing.sm,
-    },
-    waveBar: {
-        width: 3,
-        borderRadius: 2,
-        backgroundColor: colors.primary,
-    },
-    videoBadge: {
-        position: 'absolute', bottom: 8, right: 8, backgroundColor: 'rgba(0,0,0,0.6)',
-        padding: 6, borderRadius: 16
-    },
-    emptyState: { padding: spacing.xl, alignItems: 'center' },
-    modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.95)' },
-    modalHeader: { width: '100%', alignItems: 'flex-end', paddingRight: spacing.md },
-    modalContent: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-    fullMedia: { width: '100%', height: '80%' }
-});
+const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
+    StyleSheet.create({
+        safeArea: { flex: 1, backgroundColor: colors.background },
+        header: {
+            flexDirection: 'row', alignItems: 'center', padding: spacing.md, gap: spacing.sm,
+            backgroundColor: colors.background, borderBottomWidth: 1, borderBottomColor: colors.border,
+        },
+        summaryBar: { marginBottom: spacing.sm, paddingHorizontal: spacing.xs },
+        container: { padding: spacing.md, gap: spacing.md, paddingBottom: spacing.xxl },
+        mediaGrid: {
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: spacing.sm,
+            marginBottom: spacing.md,
+        },
+        gridImageContainer: {
+            width: '48%',
+            aspectRatio: 1,
+            borderRadius: radius.md,
+            overflow: 'hidden',
+            position: 'relative',
+        },
+        gridImage: {
+            width: '100%',
+            height: '100%',
+            backgroundColor: colors.secondary,
+        },
+        sectionBlock: {
+            marginBottom: spacing.md,
+            gap: spacing.sm,
+        },
+        styledCard: {
+            padding: spacing.md,
+            borderWidth: 1,
+            borderColor: colors.border,
+            shadowColor: '#000',
+            shadowOffset: { width: 0, height: 2 },
+            shadowOpacity: 0.05,
+            shadowRadius: 4,
+            elevation: 2,
+        },
+        cardHeader: {
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+        },
+        iconCircleSmallAmber: {
+            width: 32,
+            height: 32,
+            borderRadius: 16,
+            backgroundColor: '#FEF3C7',
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        waveformRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            height: 32,
+            marginTop: spacing.sm,
+            paddingHorizontal: spacing.sm,
+        },
+        waveBar: {
+            width: 3,
+            borderRadius: 2,
+            backgroundColor: colors.primary,
+        },
+        videoBadge: {
+            position: 'absolute', bottom: 8, right: 8, backgroundColor: 'rgba(0,0,0,0.6)',
+            padding: 6, borderRadius: 16
+        },
+        emptyState: { padding: spacing.xl, alignItems: 'center' },
+        modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.95)' },
+        modalHeader: { width: '100%', alignItems: 'flex-end', paddingRight: spacing.md },
+        modalContent: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+        fullMedia: { width: '100%', height: '80%' }
+    });

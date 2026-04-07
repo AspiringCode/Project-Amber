@@ -1,4 +1,4 @@
-import { useAudioRecorder, useAudioPlayer, useAudioPlayerStatus, setAudioModeAsync, RecordingPresets, requestRecordingPermissionsAsync } from 'expo-audio';
+import { useAudioRecorder, useAudioRecorderState, useAudioPlayer, useAudioPlayerStatus, setAudioModeAsync, RecordingPresets, requestRecordingPermissionsAsync } from 'expo-audio';
 import * as ImagePicker from 'expo-image-picker';
 import * as VideoThumbnails from 'expo-video-thumbnails';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -7,17 +7,10 @@ import React, { useEffect, useState, useRef } from 'react';
 import { Alert, Image, ScrollView, StyleSheet, TextInput, View, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-// Lazy-load speech recognition — unavailable in Expo Go
-let SpeechModule: any = null;
-try {
-    SpeechModule = require('expo-speech-recognition').ExpoSpeechRecognitionModule;
-} catch {
-    // Native module not present (Expo Go) — audio recording still works, transcription is skipped
-}
-
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
 import { Typography } from '../../src/components/Typography';
+import { useAppTheme } from '../../src/styles/ThemeProvider';
 import {
     AudioEntry,
     getProjectById,
@@ -26,17 +19,59 @@ import {
     Project,
     saveEntry,
     saveSession,
-    Session, SessionEntry, getSettings, AppSettings
+    Session, SessionEntry
 } from '../../src/store/storage';
-import { colors, radius, spacing } from '../../src/styles/theme';
+import { radius, spacing } from '../../src/styles/theme';
+
+type SpeechRecognitionModule = {
+    addListener: (eventName: string, listener: (event: any) => void) => { remove?: () => void };
+    requestPermissionsAsync: () => Promise<{ granted: boolean }>;
+    start: (options: Record<string, unknown>) => void;
+    stop: () => void;
+};
+
+const loadSpeechModule = (): SpeechRecognitionModule | null => {
+    try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        return require('expo-speech-recognition').ExpoSpeechRecognitionModule;
+    } catch {
+        return null;
+    }
+};
+
+const SpeechModule = loadSpeechModule();
+
+function createWaveHeights(seed: string, count: number, minHeight: number, range: number): number[] {
+    const heights: number[] = [];
+    let value = 0;
+
+    for (let i = 0; i < seed.length; i += 1) {
+        value = (value * 31 + seed.charCodeAt(i)) % 9973;
+    }
+
+    for (let i = 0; i < count; i += 1) {
+        value = (value * 37 + 17) % 9973;
+        heights.push(minHeight + (value % range));
+    }
+
+    return heights;
+}
+
+function formatRecordingTime(durationMillis: number): string {
+    const totalSeconds = Math.floor(durationMillis / 1000);
+    const minutes = Math.floor(totalSeconds / 60).toString().padStart(2, '0');
+    const seconds = (totalSeconds % 60).toString().padStart(2, '0');
+    return `${minutes}:${seconds}`;
+}
 
 export default function SessionCaptureScreen() {
     const { projectId } = useLocalSearchParams<{ projectId: string }>();
+    const { colors, settings } = useAppTheme();
+    const styles = createStyles(colors);
 
     const [project, setProject] = useState<Project | null>(null);
     const [session, setSession] = useState<Session | null>(null);
     const [entries, setEntries] = useState<SessionEntry[]>([]);
-    const [settings, setSettings] = useState<AppSettings | null>(null);
     const hasSavedSessionRef = useRef(false);
 
     // Note State
@@ -45,10 +80,12 @@ export default function SessionCaptureScreen() {
 
     // Audio recording (works in Expo Go)
     const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+    const recorderState = useAudioRecorderState(audioRecorder, 150);
     // Audio playback for timeline entries
     const [playingEntryId, setPlayingEntryId] = useState<string | null>(null);
     const audioPlayer = useAudioPlayer();
     const audioStatus = useAudioPlayerStatus(audioPlayer);
+    const isRecording = recorderState.isRecording;
 
     const handlePlayAudio = (entry: AudioEntry) => {
         if (playingEntryId === entry.id) {
@@ -63,6 +100,13 @@ export default function SessionCaptureScreen() {
             setPlayingEntryId(entry.id);
         }
     };
+
+    useEffect(() => {
+        if (audioStatus.didJustFinish) {
+            setPlayingEntryId(null);
+        }
+    }, [audioStatus.didJustFinish]);
+
     // Speech recognition transcript (only when native module is available)
     const transcriptRef = useRef('');
     const usingSpeechRef = useRef(false);
@@ -86,8 +130,8 @@ export default function SessionCaptureScreen() {
         });
 
         return () => {
-            resultSub?.remove();
-            errorSub?.remove();
+            resultSub.remove?.();
+            errorSub.remove?.();
         };
     }, []);
 
@@ -105,9 +149,6 @@ export default function SessionCaptureScreen() {
                 createdAt: Date.now(),
             };
             setSession(newSession);
-            
-            // Load Settings
-            setSettings(await getSettings());
         }
         init();
     }, [projectId]);
@@ -121,7 +162,19 @@ export default function SessionCaptureScreen() {
         setEntries(prev => [...prev, entry]);
     };
 
-    const handlePickImage = async () => {
+    const handleVideoFrameSave = async (asset: ImagePicker.ImagePickerAsset) => {
+        const createdFrameCount = await processVideoFrames(asset.uri, asset.duration || 5000);
+
+        if (createdFrameCount > 0) {
+            Alert.alert('Frames Saved', `${createdFrameCount} frames were added to the session.`);
+            return;
+        }
+
+        Alert.alert('Frame Extraction Failed', 'Could not extract frames from this video, so the full video will be saved instead.');
+        await saveFullMedia(asset, 'Video Capture');
+    };
+
+    const handleCaptureMedia = async (mode: 'photo' | 'video') => {
         const permissionResult = await ImagePicker.requestCameraPermissionsAsync();
 
         if (permissionResult.granted === false) {
@@ -130,7 +183,7 @@ export default function SessionCaptureScreen() {
         }
 
         const result = await ImagePicker.launchCameraAsync({
-            mediaTypes: ['images', 'videos'],
+            mediaTypes: mode === 'photo' ? ['images'] : ['videos'],
             quality: 0.5,
         });
 
@@ -145,44 +198,65 @@ export default function SessionCaptureScreen() {
                         'Video Capture',
                         'How do you want to save this video?',
                         [
-                            { text: 'Keep 5 Frames', onPress: () => processVideoFrames(asset.uri, asset.duration || 5000) },
-                            { text: 'Save Full Video', onPress: () => saveFullMedia(asset) }
+                            { text: 'Keep 5 Frames', onPress: () => void handleVideoFrameSave(asset) },
+                            { text: 'Save Full Video', onPress: () => saveFullMedia(asset, 'Video Capture') }
                         ]
                     );
                 } else if (preference === 'EXTRACT_FRAMES') {
-                    await processVideoFrames(asset.uri, asset.duration || 5000);
+                    await handleVideoFrameSave(asset);
                 } else {
-                    await saveFullMedia(asset);
+                    await saveFullMedia(asset, 'Video Capture');
                 }
             } else {
-                await saveFullMedia(asset);
+                await saveFullMedia(asset, 'Photo Capture');
             }
         }
     };
 
     const processVideoFrames = async (uri: string, durationMs: number) => {
-        const interval = durationMs / 6;
-        for (let i = 1; i <= 5; i++) {
+        const safeDurationMs = Math.max(durationMs, 1000);
+        const rawTimes = [
+            safeDurationMs * 0.1,
+            safeDurationMs * 0.3,
+            safeDurationMs * 0.5,
+            safeDurationMs * 0.7,
+            safeDurationMs * 0.9,
+        ];
+        let createdFrameCount = 0;
+
+        if (!session || !project) {
+            return 0;
+        }
+
+        const frameTimes = rawTimes.map((time, index) => {
+            const clampedTime = Math.max(0, Math.min(Math.round(time), Math.max(safeDurationMs - 100, 0)));
+            return clampedTime + index;
+        });
+
+        for (let i = 0; i < frameTimes.length; i += 1) {
             try {
                 const { uri: thumbUri } = await VideoThumbnails.getThumbnailAsync(uri, {
-                    time: interval * i,
+                    time: frameTimes[i],
                 });
                 await addEntry({
-                    id: `e-${Date.now()}-${i}`,
-                    sessionId: session!.id,
-                    projectId: project!.id,
+                    id: `e-${Date.now()}-frame-${i + 1}`,
+                    sessionId: session.id,
+                    projectId: project.id,
                     type: 'photo',
                     uri: thumbUri,
                     timestamp: Date.now() + i,
-                    label: `Frame ${i}/5`,
+                    label: `Frame ${i + 1}/5`,
                 });
+                createdFrameCount += 1;
             } catch (e) {
-                console.warn('Skipping frame generation for MS', interval * i, e);
+                console.warn('Skipping frame generation for MS', frameTimes[i], e);
             }
         }
+
+        return createdFrameCount;
     };
 
-    const saveFullMedia = async (asset: ImagePicker.ImagePickerAsset) => {
+    const saveFullMedia = async (asset: ImagePicker.ImagePickerAsset, label: string) => {
         let thumbUri = undefined;
         if (asset.type === 'video') {
             try {
@@ -201,18 +275,18 @@ export default function SessionCaptureScreen() {
             uri: asset.uri,
             thumbnailUri: thumbUri,
             timestamp: Date.now(),
-            label: 'Visual Capture',
+            label,
         };
         await addEntry(entry);
     };
 
     const handleToggleRecording = async () => {
-        if (audioRecorder.isRecording) {
+        if (isRecording) {
             // Stop audio recorder
             try {
                 audioRecorder.stop();
                 // Stop speech recognition if it was running
-                if (usingSpeechRef.current) {
+                if (usingSpeechRef.current && SpeechModule) {
                     SpeechModule.stop();
                     usingSpeechRef.current = false;
                 }
@@ -307,25 +381,37 @@ export default function SessionCaptureScreen() {
                 {/* Active Capture Area */}
                 {/* 2x2 Capture Area */}
                 <View style={{ flexDirection: 'row', gap: spacing.md, flexWrap: 'wrap', marginBottom: spacing.md }}>
-                    <TouchableOpacity style={styles.captureSquare} onPress={handlePickImage} activeOpacity={0.8}>
+                    <TouchableOpacity style={styles.captureSquare} onPress={() => handleCaptureMedia('photo')} activeOpacity={0.8}>
                         <View style={styles.iconCircle}>
                             <Camera size={28} color={colors.primary} />
                         </View>
                         <Typography variant="body2" weight="600">Photo</Typography>
                     </TouchableOpacity>
 
-                    <TouchableOpacity style={styles.captureSquare} onPress={handlePickImage} activeOpacity={0.8}>
+                    <TouchableOpacity style={styles.captureSquare} onPress={() => handleCaptureMedia('video')} activeOpacity={0.8}>
                         <View style={styles.iconCircle}>
                             <Camera size={28} color={colors.primary} />
                         </View>
                         <Typography variant="body2" weight="600">Video</Typography>
                     </TouchableOpacity>
 
-                    <TouchableOpacity style={[styles.captureSquare, audioRecorder.isRecording && { borderColor: colors.danger, borderWidth: 2 }]} onPress={handleToggleRecording} activeOpacity={0.8}>
-                        <View style={styles.iconCircle}>
-                            <Mic size={28} color={audioRecorder.isRecording ? colors.danger : colors.primary} />
+                    <TouchableOpacity
+                        style={[styles.captureSquare, isRecording && styles.captureSquareRecording]}
+                        onPress={handleToggleRecording}
+                        activeOpacity={0.8}
+                    >
+                        <View style={[styles.iconCircle, isRecording && styles.iconCircleRecording]}>
+                            <Mic size={28} color={isRecording ? colors.danger : colors.primary} />
                         </View>
-                        <Typography variant="body2" weight="600">{audioRecorder.isRecording ? "Stop Audio" : "Audio Note"}</Typography>
+                        <Typography variant="body2" weight="600">{isRecording ? 'Stop Audio' : 'Audio Note'}</Typography>
+                        {isRecording ? (
+                            <View style={styles.recordingBadge}>
+                                <View style={styles.recordingDot} />
+                                <Typography variant="caption" weight="600" color={colors.danger}>
+                                    {`Recording ${formatRecordingTime(recorderState.durationMillis)}`}
+                                </Typography>
+                            </View>
+                        ) : null}
                     </TouchableOpacity>
 
                     <TouchableOpacity style={styles.captureSquare} onPress={() => setIsAddingNote(true)} activeOpacity={0.8}>
@@ -393,8 +479,17 @@ export default function SessionCaptureScreen() {
                                                 : <PlayCircle size={28} color={colors.primary} />
                                             }
                                             <View style={{ flexDirection: 'row', flex: 1, height: 24, alignItems: 'center', justifyContent: 'space-between' }}>
-                                                {[...Array(20)].map((_, i) => (
-                                                    <View key={i} style={{ width: 4, borderRadius: 2, backgroundColor: colors.primary, opacity: playingEntryId === entry.id && audioStatus.playing ? 0.6 + Math.random() * 0.4 : 0.3, height: 8 + Math.random() * 16 }} />
+                                                {createWaveHeights(entry.id, 20, 8, 16).map((height, i) => (
+                                                    <View
+                                                        key={i}
+                                                        style={{
+                                                            width: 4,
+                                                            borderRadius: 2,
+                                                            backgroundColor: colors.primary,
+                                                            opacity: playingEntryId === entry.id && audioStatus.playing ? 0.95 : 0.3,
+                                                            height,
+                                                        }}
+                                                    />
                                                 ))}
                                             </View>
                                         </TouchableOpacity>
@@ -418,55 +513,80 @@ export default function SessionCaptureScreen() {
     );
 }
 
-const styles = StyleSheet.create({
-    safeArea: { flex: 1, backgroundColor: colors.background },
-    header: {
-        flexDirection: 'row', alignItems: 'center', padding: spacing.md, gap: spacing.sm,
-        backgroundColor: colors.background, borderBottomWidth: 1, borderBottomColor: colors.border,
-    },
-    container: { padding: spacing.md, gap: spacing.md },
-    captureSquare: {
-        width: '47%',
-        aspectRatio: 1,
-        backgroundColor: colors.card,
-        borderRadius: radius.md,
-        padding: spacing.md,
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: spacing.sm,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.05,
-        shadowRadius: 4,
-        elevation: 2,
-    },
-    iconCircle: {
-        width: 56,
-        height: 56,
-        borderRadius: 28,
-        backgroundColor: '#FEF3C7',
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginBottom: spacing.xs,
-    },
-    input: {
-        minHeight: 80, textAlignVertical: 'top', color: colors.text,
-        padding: spacing.sm, backgroundColor: colors.background, borderRadius: radius.sm, marginBottom: spacing.md
-    },
-    timelineItem: { flexDirection: 'row', marginBottom: spacing.md, position: 'relative' },
-    timelineLine: {
-        position: 'absolute', left: 7, top: 20, bottom: -spacing.md,
-        width: 2, backgroundColor: colors.border, zIndex: 0
-    },
-    timelineDot: {
-        width: 16, height: 16, borderRadius: 8, backgroundColor: colors.primary,
-        marginTop: 20, marginRight: 12, zIndex: 1
-    },
-    entryCard: { flex: 1 },
-    entryHeader: {
-        padding: spacing.md, paddingBottom: spacing.xs,
-        borderBottomWidth: 1, borderBottomColor: colors.border
-    },
-    entryBody: { padding: spacing.md },
-    imagePreview: { width: '100%', height: 200, borderRadius: radius.md, marginTop: spacing.xs, backgroundColor: colors.secondary },
-});
+const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
+    StyleSheet.create({
+        safeArea: { flex: 1, backgroundColor: colors.background },
+        header: {
+            flexDirection: 'row', alignItems: 'center', padding: spacing.md, gap: spacing.sm,
+            backgroundColor: colors.background, borderBottomWidth: 1, borderBottomColor: colors.border,
+        },
+        container: { padding: spacing.md, gap: spacing.md },
+        captureSquare: {
+            width: '47%',
+            aspectRatio: 1,
+            backgroundColor: colors.card,
+            borderRadius: radius.md,
+            padding: spacing.md,
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: spacing.sm,
+            shadowColor: '#000',
+            shadowOffset: { width: 0, height: 2 },
+            shadowOpacity: 0.05,
+            shadowRadius: 4,
+            elevation: 2,
+        },
+        captureSquareRecording: {
+            borderWidth: 2,
+            borderColor: colors.danger,
+            backgroundColor: colors.card,
+        },
+        iconCircle: {
+            width: 56,
+            height: 56,
+            borderRadius: 28,
+            backgroundColor: '#FEF3C7',
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginBottom: spacing.xs,
+        },
+        iconCircleRecording: {
+            backgroundColor: '#FEE2E2',
+        },
+        recordingBadge: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: spacing.xs,
+            marginTop: spacing.xs,
+            paddingHorizontal: spacing.sm,
+            paddingVertical: spacing.xs,
+            borderRadius: radius.full,
+            backgroundColor: '#FEE2E2',
+        },
+        recordingDot: {
+            width: 8,
+            height: 8,
+            borderRadius: 4,
+            backgroundColor: colors.danger,
+        },
+        input: {
+            minHeight: 80, textAlignVertical: 'top', color: colors.text,
+            padding: spacing.sm, backgroundColor: colors.background, borderRadius: radius.sm, marginBottom: spacing.md
+        },
+        timelineItem: { flexDirection: 'row', marginBottom: spacing.md, position: 'relative' },
+        timelineLine: {
+            position: 'absolute', left: 7, top: 20, bottom: -spacing.md,
+            width: 2, backgroundColor: colors.border, zIndex: 0
+        },
+        timelineDot: {
+            width: 16, height: 16, borderRadius: 8, backgroundColor: colors.primary,
+            marginTop: 20, marginRight: 12, zIndex: 1
+        },
+        entryCard: { flex: 1 },
+        entryHeader: {
+            padding: spacing.md, paddingBottom: spacing.xs,
+            borderBottomWidth: 1, borderBottomColor: colors.border
+        },
+        entryBody: { padding: spacing.md },
+        imagePreview: { width: '100%', height: 200, borderRadius: radius.md, marginTop: spacing.xs, backgroundColor: colors.secondary },
+    });

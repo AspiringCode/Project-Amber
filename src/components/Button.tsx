@@ -1,6 +1,8 @@
 import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, TextStyle, TouchableOpacity, ViewStyle } from 'react-native';
-import { colors, radius, spacing, typography } from '../styles/theme';
+
+import { useAppTheme } from '../styles/ThemeProvider';
+import { radius, spacing, typography } from '../styles/theme';
 
 interface ButtonProps {
     title: string;
@@ -23,6 +25,9 @@ export const Button: React.FC<ButtonProps> = ({
     loading,
     disabled,
 }) => {
+    const { colors } = useAppTheme();
+    const styles = createStyles(colors);
+
     const getContainerStyle = (): ViewStyle => {
         switch (variant) {
             case 'secondary':
@@ -73,18 +78,20 @@ export const Button: React.FC<ButtonProps> = ({
     );
 };
 
-const styles = StyleSheet.create({
-    container: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingVertical: spacing.md,
-        paddingHorizontal: spacing.lg,
-        borderRadius: radius.md,
-        gap: spacing.sm,
-    },
-    text: {
-        ...typography.body1,
-        fontWeight: '600',
-    },
-});
+const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
+    StyleSheet.create({
+        container: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingVertical: spacing.md,
+            paddingHorizontal: spacing.lg,
+            borderRadius: radius.md,
+            gap: spacing.sm,
+        },
+        text: {
+            ...typography.body1,
+            fontWeight: '600',
+            color: colors.text,
+        },
+    });

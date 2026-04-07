@@ -1,10 +1,21 @@
 import { Stack } from 'expo-router';
 import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+
 import { initializeMockData } from '../src/store/storage';
-import { colors } from '../src/styles/theme';
+import { ThemeProvider, useAppTheme } from '../src/styles/ThemeProvider';
 
 export default function RootLayout() {
+  return (
+    <ThemeProvider>
+      <RootNavigator />
+    </ThemeProvider>
+  );
+}
+
+function RootNavigator() {
+  const { colors } = useAppTheme();
+
   useEffect(() => {
     initializeMockData();
   }, []);

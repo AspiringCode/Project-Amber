@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as FileSystem from 'expo-file-system';
-import { MaterialReference, Project, Session, SessionEntry, Template } from '../types';
+import * as FileSystem from 'expo-file-system/legacy';
+
+import { AppSettings, MaterialReference, Project, Session, SessionEntry, Template } from '../types';
 export * from '../types';
 
 // Mock initial templates
@@ -24,12 +25,19 @@ export const defaultTemplates: Template[] = [
     },
 ];
 
-const KEYS = {
+export const KEYS = {
     PROJECTS: '@amber_projects',
     SESSIONS: '@amber_sessions',
     ENTRIES: '@amber_entries',
     MATERIALS: '@amber_materials',
     SETTINGS: '@amber_settings',
+};
+
+export type StorageSummary = {
+    projects: number;
+    sessions: number;
+    entries: number;
+    materials: number;
 };
 
 // Generic storage helpers
@@ -48,6 +56,52 @@ async function saveItems<T>(key: string, items: T[]): Promise<void> {
         await AsyncStorage.setItem(key, JSON.stringify(items));
     } catch (error) {
         console.error(`Error saving items for ${key}`, error);
+    }
+}
+
+function getEntryUris(entry: SessionEntry): string[] {
+    if (entry.type === 'note') {
+        return [];
+    }
+
+    const uris = [entry.uri];
+
+    if ('thumbnailUri' in entry && entry.thumbnailUri) {
+        uris.push(entry.thumbnailUri);
+    }
+
+    return uris.filter((uri): uri is string => Boolean(uri) && uri.startsWith('file://'));
+}
+
+async function deleteEntryFiles(entries: SessionEntry[]): Promise<void> {
+    const uris = [...new Set(entries.flatMap(getEntryUris))];
+
+    for (const uri of uris) {
+        try {
+            const info = await FileSystem.getInfoAsync(uri);
+            if (info.exists) {
+                await FileSystem.deleteAsync(uri, { idempotent: true });
+            }
+        } catch (error) {
+            console.warn('Could not delete media file', uri, error);
+        }
+    }
+}
+
+async function deleteExportFiles(): Promise<void> {
+    if (!FileSystem.documentDirectory) {
+        return;
+    }
+
+    const exportDirectory = `${FileSystem.documentDirectory}exports`;
+
+    try {
+        const info = await FileSystem.getInfoAsync(exportDirectory);
+        if (info.exists) {
+            await FileSystem.deleteAsync(exportDirectory, { idempotent: true });
+        }
+    } catch (error) {
+        console.warn('Could not delete export files', error);
     }
 }
 
@@ -83,23 +137,21 @@ export const archiveProject = async (projectId: string): Promise<void> => {
 };
 
 export const deleteProject = async (projectId: string): Promise<void> => {
-    // Also delete associated sessions/entries to prevent orphans
     const sessions = await getSessions();
-    const sessionsToDelete = sessions.filter(s => s.projectId === projectId);
-    
-    // We filter out the project
+    const entries = await getEntries();
+    const entriesToDelete = entries.filter(e => e.projectId === projectId);
+
     const projects = await getProjects();
     const newProjects = projects.filter(p => p.id !== projectId);
     await saveItems(KEYS.PROJECTS, newProjects);
 
-    // Filter out sessions
     const newSessions = sessions.filter(s => s.projectId !== projectId);
     await saveItems(KEYS.SESSIONS, newSessions);
 
-    // Filter out entries
-    const entries = await getEntries();
     const newEntries = entries.filter(e => e.projectId !== projectId);
     await saveItems(KEYS.ENTRIES, newEntries);
+
+    await deleteEntryFiles(entriesToDelete);
 };
 export const getProjectById = async (id: string): Promise<Project | undefined> => {
     const projects = await getProjects();
@@ -129,10 +181,16 @@ export const getSessionById = async (id: string): Promise<Session | undefined> =
 
 export const deleteSession = async (id: string): Promise<void> => {
     const sessions = await getSessions();
+    const entries = await getEntries();
+    const entriesToDelete = entries.filter(e => e.sessionId === id);
+
     const newSessions = sessions.filter(s => s.id !== id);
     await saveItems(KEYS.SESSIONS, newSessions);
-    // Cleanup orphaned entries
-    await deleteEntriesForSession(id);
+
+    const newEntries = entries.filter(e => e.sessionId !== id);
+    await saveItems(KEYS.ENTRIES, newEntries);
+
+    await deleteEntryFiles(entriesToDelete);
 };
 
 // Entries
@@ -225,8 +283,95 @@ export const initializeMockData = async () => {
     }
 };
 
-// Settings
-import { AppSettings } from '../types';
+export const addSampleContent = async (): Promise<void> => {
+    const now = Date.now();
+    const projectId = `p-${now}`;
+    const sessionId = `s-${now}`;
+
+    const sampleProject: Project = {
+        id: projectId,
+        name: `Test Project ${new Date(now).toLocaleDateString()}`,
+        description: 'Sample project added from storage settings for testing and cleanup.',
+        tags: ['sample', 'test'],
+        createdAt: now,
+        todos: [
+            { id: `td-${now}-1`, text: 'Review captured media', completed: false },
+            { id: `td-${now}-2`, text: 'Summarize observations', completed: true },
+        ],
+    };
+
+    const sampleSession: Session = {
+        id: sessionId,
+        projectId,
+        title: 'Sample Storage Session',
+        createdAt: now + 1000,
+    };
+
+    const sampleEntries: SessionEntry[] = [
+        {
+            id: `e-${now}-1`,
+            sessionId,
+            projectId,
+            type: 'note',
+            text: 'Sample observation added from the storage section.',
+            timestamp: now + 2000,
+            label: 'Observation',
+        },
+        {
+            id: `e-${now}-2`,
+            sessionId,
+            projectId,
+            type: 'note',
+            text: 'Delete this content from Settings to verify storage cleanup works.',
+            timestamp: now + 3000,
+            label: 'Cleanup Check',
+        },
+    ];
+
+    const sampleMaterial: MaterialReference = {
+        id: `m-${now}`,
+        projectId,
+        title: 'Sample Reference',
+        type: 'note',
+        content: 'Sample material created from the storage section.',
+    };
+
+    await saveProject(sampleProject);
+    await saveSession(sampleSession);
+    for (const entry of sampleEntries) {
+        await saveEntry(entry);
+    }
+    await saveMaterial(sampleMaterial);
+};
+
+export const clearStoredContent = async (): Promise<void> => {
+    const entries = await getEntries();
+
+    await deleteEntryFiles(entries);
+    await deleteExportFiles();
+    await AsyncStorage.multiRemove([
+        KEYS.PROJECTS,
+        KEYS.SESSIONS,
+        KEYS.ENTRIES,
+        KEYS.MATERIALS,
+    ]);
+};
+
+export const getStorageSummary = async (): Promise<StorageSummary> => {
+    const [projects, sessions, entries, materials] = await Promise.all([
+        getProjects(),
+        getSessions(),
+        getEntries(),
+        getMaterials(),
+    ]);
+
+    return {
+        projects: projects.length,
+        sessions: sessions.length,
+        entries: entries.length,
+        materials: materials.length,
+    };
+};
 
 export const defaultSettings: AppSettings = {
     isDarkMode: true,

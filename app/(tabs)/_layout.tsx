@@ -2,14 +2,16 @@ import { createMaterialTopTabNavigator } from '@react-navigation/material-top-ta
 import { withLayoutContext } from 'expo-router';
 import { FolderHeart, Activity, Settings } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { View, StyleSheet } from 'react-native';
-import { colors } from '../../src/styles/theme';
+import { View } from 'react-native';
+
+import { useAppTheme } from '../../src/styles/ThemeProvider';
 
 const { Navigator } = createMaterialTopTabNavigator();
 const MaterialTopTabs = withLayoutContext(Navigator);
 
 export default function TabLayout() {
   const insets = useSafeAreaInsets();
+  const { colors } = useAppTheme();
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>

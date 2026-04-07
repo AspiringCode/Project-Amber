@@ -8,9 +8,13 @@ import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
 import { Typography } from '../../src/components/Typography';
 import { defaultTemplates } from '../../src/store/storage';
-import { colors, spacing } from '../../src/styles/theme';
+import { useAppTheme } from '../../src/styles/ThemeProvider';
+import { spacing } from '../../src/styles/theme';
 
 export default function TemplatesScreen() {
+    const { colors } = useAppTheme();
+    const styles = createStyles(colors);
+
     return (
         <SafeAreaView style={styles.safeArea}>
             <View style={styles.header}>
@@ -55,51 +59,52 @@ export default function TemplatesScreen() {
     );
 }
 
-const styles = StyleSheet.create({
-    safeArea: {
-        flex: 1,
-        backgroundColor: colors.background,
-    },
-    header: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        padding: spacing.md,
-        gap: spacing.sm,
-        backgroundColor: colors.background,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.border,
-    },
-    container: {
-        padding: spacing.md,
-        gap: spacing.md,
-    },
-    infoBox: {
-        padding: spacing.md,
-        backgroundColor: colors.secondary,
-        borderRadius: spacing.sm,
-        marginBottom: spacing.sm,
-    },
-    templateCard: {
-        marginBottom: spacing.xs,
-    },
-    templateHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.sm,
-        marginBottom: spacing.md,
-    },
-    fieldsList: {
-        gap: spacing.xs,
-    },
-    fieldItem: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.sm,
-    },
-    bullet: {
-        width: 6,
-        height: 6,
-        borderRadius: 3,
-        backgroundColor: colors.border,
-    },
-});
+const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
+    StyleSheet.create({
+        safeArea: {
+            flex: 1,
+            backgroundColor: colors.background,
+        },
+        header: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            padding: spacing.md,
+            gap: spacing.sm,
+            backgroundColor: colors.background,
+            borderBottomWidth: 1,
+            borderBottomColor: colors.border,
+        },
+        container: {
+            padding: spacing.md,
+            gap: spacing.md,
+        },
+        infoBox: {
+            padding: spacing.md,
+            backgroundColor: colors.secondary,
+            borderRadius: spacing.sm,
+            marginBottom: spacing.sm,
+        },
+        templateCard: {
+            marginBottom: spacing.xs,
+        },
+        templateHeader: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: spacing.sm,
+            marginBottom: spacing.md,
+        },
+        fieldsList: {
+            gap: spacing.xs,
+        },
+        fieldItem: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: spacing.sm,
+        },
+        bullet: {
+            width: 6,
+            height: 6,
+            borderRadius: 3,
+            backgroundColor: colors.border,
+        },
+    });

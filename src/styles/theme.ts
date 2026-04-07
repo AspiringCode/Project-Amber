@@ -1,5 +1,3 @@
-import { Appearance } from 'react-native';
-
 const lightColors = {
     background: '#F9FAFB', // Light neutral background
     card: '#FFFFFF',
@@ -32,10 +30,10 @@ const darkColors = {
     success: '#34D399',
 };
 
-// Expose a dynamic colors object based on current OS appearance by default.
-// In actual screens, we'll use a Context/Hook to observe the synced AppSettings state.
-const isSystemDark = Appearance.getColorScheme() === 'dark';
-export const colors = isSystemDark ? darkColors : lightColors;
+export type ThemeColors = typeof lightColors;
+
+// Legacy static export retained for compatibility with any untouched files.
+export const colors = lightColors;
 
 // We export the exact objects so the ThemeProvider can swap them
 export const themes = {

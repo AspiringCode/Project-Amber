@@ -6,8 +6,9 @@ import { Activity, Camera, Mic, Type, Folder } from 'lucide-react-native';
 
 import { Card } from '../../src/components/Card';
 import { Typography } from '../../src/components/Typography';
-import { colors, radius, spacing } from '../../src/styles/theme';
-import { getProjects, getSessions, getEntries, Project, Session, SessionEntry } from '../../src/store/storage';
+import { useAppTheme } from '../../src/styles/ThemeProvider';
+import { radius, spacing } from '../../src/styles/theme';
+import { getEntries, getProjects, getSessions, Session } from '../../src/store/storage';
 
 type SessionWithMeta = Session & {
     projectName: string;
@@ -29,9 +30,11 @@ function groupByDate(sessions: SessionWithMeta[]): Record<string, SessionWithMet
 }
 
 export default function ActivityScreen() {
+    const { colors } = useAppTheme();
+    const styles = createStyles(colors);
     const [sessionGroups, setSessionGroups] = useState<Record<string, SessionWithMeta[]>>({});
 
-    const loadActivity = async () => {
+    const loadActivity = useCallback(async () => {
         const [projects, sessions, entries] = await Promise.all([
             getProjects(),
             getSessions(),
@@ -57,13 +60,11 @@ export default function ActivityScreen() {
             });
 
         setSessionGroups(groupByDate(enriched));
-    };
+    }, []);
 
-    useFocusEffect(
-        useCallback(() => {
-            loadActivity();
-        }, [])
-    );
+    useFocusEffect(useCallback(() => {
+        loadActivity();
+    }, [loadActivity]));
 
     const dateKeys = Object.keys(sessionGroups);
     const totalEntries = (c: SessionWithMeta['entryCounts']) =>
@@ -149,49 +150,50 @@ export default function ActivityScreen() {
     );
 }
 
-const styles = StyleSheet.create({
-    safeArea: { flex: 1, backgroundColor: colors.background },
-    header: {
-        padding: spacing.md,
-        backgroundColor: colors.background,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.border,
-    },
-    container: {
-        padding: spacing.md,
-        paddingBottom: spacing.xxl,
-    },
-    dateLabel: {
-        marginBottom: spacing.sm,
-        textTransform: 'uppercase',
-        letterSpacing: 0.5,
-    },
-    sessionCard: {
-        marginBottom: spacing.sm,
-    },
-    metaRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginTop: spacing.sm,
-    },
-    entryBadges: {
-        flexDirection: 'row',
-        gap: spacing.sm,
-        alignItems: 'center',
-    },
-    badge: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 3,
-        backgroundColor: colors.secondary,
-        paddingHorizontal: spacing.xs + 2,
-        paddingVertical: 2,
-        borderRadius: radius.sm,
-    },
-    emptyState: {
-        padding: spacing.xl,
-        alignItems: 'center',
-        marginTop: spacing.xl,
-    },
-});
+const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
+    StyleSheet.create({
+        safeArea: { flex: 1, backgroundColor: colors.background },
+        header: {
+            padding: spacing.md,
+            backgroundColor: colors.background,
+            borderBottomWidth: 1,
+            borderBottomColor: colors.border,
+        },
+        container: {
+            padding: spacing.md,
+            paddingBottom: spacing.xxl,
+        },
+        dateLabel: {
+            marginBottom: spacing.sm,
+            textTransform: 'uppercase',
+            letterSpacing: 0.5,
+        },
+        sessionCard: {
+            marginBottom: spacing.sm,
+        },
+        metaRow: {
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginTop: spacing.sm,
+        },
+        entryBadges: {
+            flexDirection: 'row',
+            gap: spacing.sm,
+            alignItems: 'center',
+        },
+        badge: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 3,
+            backgroundColor: colors.secondary,
+            paddingHorizontal: spacing.xs + 2,
+            paddingVertical: 2,
+            borderRadius: radius.sm,
+        },
+        emptyState: {
+            padding: spacing.xl,
+            alignItems: 'center',
+            marginTop: spacing.xl,
+        },
+    });
