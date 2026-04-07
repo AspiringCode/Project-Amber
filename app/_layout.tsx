@@ -34,6 +34,11 @@ function RootNavigator() {
         }}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="export/[projectId]" options={{ headerShown: false }} />
+        <Stack.Screen name="export/sessions" options={{ headerShown: false }} />
+        <Stack.Screen name="export/formats" options={{ headerShown: false }} />
+        <Stack.Screen name="export/preview" options={{ headerShown: false }} />
+        <Stack.Screen name="export/coming-soon" options={{ headerShown: false }} />
       </Stack>
     </GestureHandlerRootView>
   );
