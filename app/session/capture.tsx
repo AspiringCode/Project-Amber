@@ -1,11 +1,19 @@
+import { useAudioRecorder, useAudioPlayer, useAudioPlayerStatus, setAudioModeAsync, RecordingPresets, requestRecordingPermissionsAsync } from 'expo-audio';
 import * as ImagePicker from 'expo-image-picker';
-import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
 import * as VideoThumbnails from 'expo-video-thumbnails';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft, Camera, Mic, Type, PlayCircle } from 'lucide-react-native';
+import { ArrowLeft, Camera, Mic, Type, PlayCircle, PauseCircle } from 'lucide-react-native';
 import React, { useEffect, useState, useRef } from 'react';
 import { Alert, Image, ScrollView, StyleSheet, TextInput, View, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+
+// Lazy-load speech recognition — unavailable in Expo Go
+let SpeechModule: any = null;
+try {
+    SpeechModule = require('expo-speech-recognition').ExpoSpeechRecognitionModule;
+} catch {
+    // Native module not present (Expo Go) — audio recording still works, transcription is skipped
+}
 
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
@@ -35,59 +43,53 @@ export default function SessionCaptureScreen() {
     const [isAddingNote, setIsAddingNote] = useState(false);
     const [noteText, setNoteText] = useState('');
 
-    // Audio / Speech Recognition State
-    const [isRecording, setIsRecording] = useState(false);
+    // Audio recording (works in Expo Go)
+    const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+    // Audio playback for timeline entries
+    const [playingEntryId, setPlayingEntryId] = useState<string | null>(null);
+    const audioPlayer = useAudioPlayer();
+    const audioStatus = useAudioPlayerStatus(audioPlayer);
+
+    const handlePlayAudio = (entry: AudioEntry) => {
+        if (playingEntryId === entry.id) {
+            if (audioStatus.playing) {
+                audioPlayer.pause();
+            } else {
+                audioPlayer.play();
+            }
+        } else {
+            audioPlayer.replace({ uri: entry.uri });
+            audioPlayer.play();
+            setPlayingEntryId(entry.id);
+        }
+    };
+    // Speech recognition transcript (only when native module is available)
     const transcriptRef = useRef('');
-    const audioUriRef = useRef<string | null>(null);
+    const usingSpeechRef = useRef(false);
 
-    useSpeechRecognitionEvent('result', (event) => {
-        const text = event.results[0]?.transcript ?? '';
-        if (event.isFinal) {
-            // Append final chunks with a space separator
-            transcriptRef.current = transcriptRef.current
-                ? `${transcriptRef.current} ${text}`
-                : text;
-        }
-    });
+    // Subscribe to speech recognition events when the native module is available
+    useEffect(() => {
+        if (!SpeechModule) return;
 
-    useSpeechRecognitionEvent('audioend', (event) => {
-        audioUriRef.current = event.uri;
-    });
+        const resultSub = SpeechModule.addListener('result', (event: any) => {
+            const text = event.results?.[0]?.transcript ?? '';
+            if (event.isFinal) {
+                transcriptRef.current = transcriptRef.current
+                    ? `${transcriptRef.current} ${text}`
+                    : text;
+            }
+        });
 
-    useSpeechRecognitionEvent('end', () => {
-        // Speech recognition has fully stopped — save the entry
-        const transcript = transcriptRef.current.trim();
-        const uri = audioUriRef.current;
+        const errorSub = SpeechModule.addListener('error', (event: any) => {
+            console.warn('Speech recognition error:', event.error, event.message);
+            usingSpeechRef.current = false;
+        });
 
-        if (uri && session) {
-            const entry: AudioEntry = {
-                id: `e-${Date.now()}`,
-                sessionId: session.id,
-                projectId: project!.id,
-                type: 'audio',
-                uri,
-                timestamp: Date.now(),
-                label: 'Voice Note',
-                transcript: transcript || '(No speech detected)',
-            };
-            addEntry(entry);
-        }
-
-        // Reset refs
-        transcriptRef.current = '';
-        audioUriRef.current = null;
-        setIsRecording(false);
-    });
-
-    useSpeechRecognitionEvent('error', (event) => {
-        console.error('Speech recognition error:', event.error, event.message);
-        setIsRecording(false);
-        transcriptRef.current = '';
-        audioUriRef.current = null;
-        if (event.error !== 'no-speech') {
-            Alert.alert('Recording Error', event.message || 'Speech recognition failed.');
-        }
-    });
+        return () => {
+            resultSub?.remove();
+            errorSub?.remove();
+        };
+    }, []);
 
     useEffect(() => {
         async function init() {
@@ -205,34 +207,70 @@ export default function SessionCaptureScreen() {
     };
 
     const handleToggleRecording = async () => {
-        if (isRecording) {
-            // Stop — the 'end' event listener above will save the entry
-            ExpoSpeechRecognitionModule.stop();
+        if (audioRecorder.isRecording) {
+            // Stop audio recorder
+            try {
+                audioRecorder.stop();
+                // Stop speech recognition if it was running
+                if (usingSpeechRef.current) {
+                    SpeechModule.stop();
+                    usingSpeechRef.current = false;
+                }
+
+                const uri = audioRecorder.uri;
+                if (uri) {
+                    const transcript = transcriptRef.current.trim();
+                    const entry: AudioEntry = {
+                        id: `e-${Date.now()}`,
+                        sessionId: session!.id,
+                        projectId: project!.id,
+                        type: 'audio',
+                        uri,
+                        timestamp: Date.now(),
+                        label: 'Voice Note',
+                        transcript: transcript || undefined,
+                    };
+                    await addEntry(entry);
+                    transcriptRef.current = '';
+                }
+            } catch (err) {
+                console.error('Failed to stop recording', err);
+            }
         } else {
             // Start
             try {
-                const permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+                const permission = await requestRecordingPermissionsAsync();
                 if (!permission.granted) {
-                    Alert.alert('Error', 'Microphone and speech recognition permissions are required.');
+                    Alert.alert('Error', 'Permission to access microphone is required!');
                     return;
                 }
 
-                transcriptRef.current = '';
-                audioUriRef.current = null;
-                setIsRecording(true);
+                await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
 
-                ExpoSpeechRecognitionModule.start({
-                    lang: 'en-US',
-                    interimResults: true,
-                    continuous: true,
-                    addsPunctuation: true,
-                    recordingOptions: {
-                        persist: true,
-                    },
-                });
+                transcriptRef.current = '';
+
+                // Start speech recognition alongside audio recording if available
+                if (SpeechModule) {
+                    try {
+                        const speechPerm = await SpeechModule.requestPermissionsAsync();
+                        if (speechPerm.granted) {
+                            SpeechModule.start({
+                                lang: 'en-US',
+                                interimResults: true,
+                                continuous: true,
+                                addsPunctuation: true,
+                            });
+                            usingSpeechRef.current = true;
+                        }
+                    } catch {
+                        // Speech recognition unavailable — audio still records fine
+                    }
+                }
+
+                await audioRecorder.prepareToRecordAsync();
+                audioRecorder.record();
             } catch (err) {
                 console.error('Failed to start recording', err);
-                setIsRecording(false);
                 Alert.alert('Error', 'Could not start recording.');
             }
         }
@@ -283,11 +321,11 @@ export default function SessionCaptureScreen() {
                         <Typography variant="body2" weight="600">Video</Typography>
                     </TouchableOpacity>
 
-                    <TouchableOpacity style={[styles.captureSquare, isRecording && { borderColor: colors.danger, borderWidth: 2 }]} onPress={handleToggleRecording} activeOpacity={0.8}>
+                    <TouchableOpacity style={[styles.captureSquare, audioRecorder.isRecording && { borderColor: colors.danger, borderWidth: 2 }]} onPress={handleToggleRecording} activeOpacity={0.8}>
                         <View style={styles.iconCircle}>
-                            <Mic size={28} color={isRecording ? colors.danger : colors.primary} />
+                            <Mic size={28} color={audioRecorder.isRecording ? colors.danger : colors.primary} />
                         </View>
-                        <Typography variant="body2" weight="600">{isRecording ? "Stop Audio" : "Audio Note"}</Typography>
+                        <Typography variant="body2" weight="600">{audioRecorder.isRecording ? "Stop Audio" : "Audio Note"}</Typography>
                     </TouchableOpacity>
 
                     <TouchableOpacity style={styles.captureSquare} onPress={() => setIsAddingNote(true)} activeOpacity={0.8}>
@@ -344,18 +382,22 @@ export default function SessionCaptureScreen() {
                                 )}
                                 {entry.type === 'audio' && (
                                     <View>
-                                        <Typography variant="body2" color={colors.textSecondary} style={{ marginBottom: spacing.sm }}>
-                                            {(entry as AudioEntry).transcript}
-                                        </Typography>
-                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
-                                            <PlayCircle size={28} color={colors.primary} />
-                                            {/* Dummy Waveform representation */}
+                                        {(entry as AudioEntry).transcript ? (
+                                            <Typography variant="body2" color={colors.textSecondary} style={{ marginBottom: spacing.sm }}>
+                                                {(entry as AudioEntry).transcript}
+                                            </Typography>
+                                        ) : null}
+                                        <TouchableOpacity onPress={() => handlePlayAudio(entry as AudioEntry)} activeOpacity={0.7} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+                                            {playingEntryId === entry.id && audioStatus.playing
+                                                ? <PauseCircle size={28} color={colors.primary} />
+                                                : <PlayCircle size={28} color={colors.primary} />
+                                            }
                                             <View style={{ flexDirection: 'row', flex: 1, height: 24, alignItems: 'center', justifyContent: 'space-between' }}>
                                                 {[...Array(20)].map((_, i) => (
-                                                    <View key={i} style={{ width: 4, borderRadius: 2, backgroundColor: colors.primary, opacity: 0.5 + Math.random() * 0.5, height: 8 + Math.random() * 16 }} />
+                                                    <View key={i} style={{ width: 4, borderRadius: 2, backgroundColor: colors.primary, opacity: playingEntryId === entry.id && audioStatus.playing ? 0.6 + Math.random() * 0.4 : 0.3, height: 8 + Math.random() * 16 }} />
                                                 ))}
                                             </View>
-                                        </View>
+                                        </TouchableOpacity>
                                     </View>
                                 )}
                             </View>

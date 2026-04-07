@@ -1,5 +1,6 @@
+import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft, Share, PlayCircle, MoreHorizontal, Sparkles } from 'lucide-react-native';
+import { ArrowLeft, Share, PlayCircle, PauseCircle, MoreHorizontal, Sparkles } from 'lucide-react-native';
 import React, { useCallback, useState } from 'react';
 import { Image, ScrollView, StyleSheet, View, TouchableOpacity, Modal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -16,6 +17,25 @@ export default function SessionDetailScreen() {
     const [session, setSession] = useState<Session | null>(null);
     const [entries, setEntries] = useState<SessionEntry[]>([]);
     
+    // Audio playback
+    const [playingEntryId, setPlayingEntryId] = useState<string | null>(null);
+    const audioPlayer = useAudioPlayer();
+    const audioStatus = useAudioPlayerStatus(audioPlayer);
+
+    const handlePlayAudio = (entry: AudioEntry) => {
+        if (playingEntryId === entry.id) {
+            if (audioStatus.playing) {
+                audioPlayer.pause();
+            } else {
+                audioPlayer.play();
+            }
+        } else {
+            audioPlayer.replace({ uri: entry.uri });
+            audioPlayer.play();
+            setPlayingEntryId(entry.id);
+        }
+    };
+
     // Modal State
     const [modalVisible, setModalVisible] = useState(false);
     const [modalMedia, setModalMedia] = useState<MediaEntry | null>(null);
@@ -100,22 +120,30 @@ export default function SessionDetailScreen() {
                                                     <PlayCircle size={16} color={colors.primary} />
                                                 </View>
                                                 <View>
-                                                    <Typography variant="h3">Audio Notes</Typography>
+                                                    <Typography variant="h3">Audio Note</Typography>
                                                     <Typography variant="caption" color={colors.textSecondary}>Audio Transcript</Typography>
                                                 </View>
                                             </View>
                                             <MoreHorizontal size={20} color={colors.textTertiary} />
                                         </View>
-                                        
-                                        <Typography variant="body2" color={colors.textSecondary} style={{ marginVertical: spacing.sm, fontStyle: 'italic' }}>
-                                            {(entry as AudioEntry).transcript}
-                                        </Typography>
 
-                                        <View style={styles.waveformRow}>
-                                            {[...Array(30)].map((_, i) => (
-                                                <View key={i} style={[styles.waveBar, { height: 8 + Math.random() * 16, opacity: 0.3 + Math.random() * 0.7 }]} />
-                                            ))}
-                                        </View>
+                                        {(entry as AudioEntry).transcript ? (
+                                            <Typography variant="body2" color={colors.textSecondary} style={{ marginVertical: spacing.sm, fontStyle: 'italic' }}>
+                                                {(entry as AudioEntry).transcript}
+                                            </Typography>
+                                        ) : null}
+
+                                        <TouchableOpacity onPress={() => handlePlayAudio(entry as AudioEntry)} activeOpacity={0.7} style={styles.waveformRow}>
+                                            {playingEntryId === entry.id && audioStatus.playing
+                                                ? <PauseCircle size={28} color={colors.primary} />
+                                                : <PlayCircle size={28} color={colors.primary} />
+                                            }
+                                            <View style={{ flexDirection: 'row', flex: 1, height: 24, alignItems: 'center', justifyContent: 'space-between', marginLeft: spacing.sm }}>
+                                                {[...Array(30)].map((_, i) => (
+                                                    <View key={i} style={[styles.waveBar, { height: 8 + Math.random() * 16, opacity: playingEntryId === entry.id && audioStatus.playing ? 0.6 + Math.random() * 0.4 : 0.3 }]} />
+                                                ))}
+                                            </View>
+                                        </TouchableOpacity>
                                     </Card>
                                 ))}
                             </View>

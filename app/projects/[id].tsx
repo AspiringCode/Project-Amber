@@ -289,7 +289,7 @@ function VisualizationsRoute({ sessions, project }: any) {
 
 
 export default function ProjectDetailScreen() {
-    const { id, selectMode } = useLocalSearchParams<{ id: string, selectMode?: string }>();
+    const { id } = useLocalSearchParams<{ id: string }>();
     const layout = useWindowDimensions();
 
     const [project, setProject] = useState<Project | null>(null);
@@ -302,15 +302,6 @@ export default function ProjectDetailScreen() {
         { key: 'planner', title: 'Compass' },
         { key: 'visualizations', title: 'Insights' },
     ]);
-
-    // Handle initial auto-navigation if we arrived via "Start Documenting" selectMode
-    useEffect(() => {
-        if (selectMode === 'true' && project) {
-            // Unset the selectMode parameter via replace without animation, then push
-            router.setParams({ selectMode: '' });
-            router.push(`/session/capture?projectId=${project.id}`);
-        }
-    }, [selectMode, project]);
 
     const loadData = async () => {
         if (!id) return;
