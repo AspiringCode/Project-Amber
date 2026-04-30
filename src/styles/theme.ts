@@ -1,5 +1,3 @@
-import { Appearance } from 'react-native';
-
 const lightColors = {
     background: '#FAFAF7',   // warm cream white
     card: '#FFFFFF',

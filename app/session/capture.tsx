@@ -10,15 +10,19 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
 import { Typography } from '../../src/components/Typography';
+import { requestSummary } from '../../src/api/summarize';
 import { useAppTheme } from '../../src/styles/ThemeProvider';
 import {
     AudioEntry,
     CaptureDraft,
     DraftSessionEntry,
+    defaultTemplates,
     finalizeCaptureDraft,
+    getEntriesForSession,
     getProjectById,
     Project,
     saveCaptureDraft,
+    Session,
 } from '../../src/store/storage';
 import { radius, spacing } from '../../src/styles/theme';
 
@@ -328,6 +332,23 @@ export default function SessionCaptureScreen() {
         setIsAddingNote(false);
     };
 
+    const startBackgroundSummary = (session: Session) => {
+        if (!settings.aiEnabled || !defaultTemplates[0]) {
+            return;
+        }
+
+        void (async () => {
+            const savedEntries = await getEntriesForSession(session.id);
+            await requestSummary({
+                session,
+                entries: savedEntries,
+                template: defaultTemplates[0],
+            });
+        })().catch(error => {
+            console.warn('Background summary request failed', error);
+        });
+    };
+
     const handleFinishSession = async () => {
         const draft: CaptureDraft = {
             title: draftTitle,
@@ -338,6 +359,7 @@ export default function SessionCaptureScreen() {
 
         if (projectId) {
             const session = await finalizeCaptureDraft(draft, projectId);
+            startBackgroundSummary(session);
             router.replace(`/session/${session.id}` as any);
             return;
         }

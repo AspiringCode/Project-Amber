@@ -7,15 +7,19 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
 import { Typography } from '../../src/components/Typography';
+import { requestSummary } from '../../src/api/summarize';
 import { useAppTheme } from '../../src/styles/ThemeProvider';
 import {
     CaptureDraft,
     clearCaptureDraft,
+    defaultTemplates,
     finalizeCaptureDraft,
     getCaptureDraft,
+    getEntriesForSession,
     getProjects,
     Project,
     saveProject,
+    Session,
 } from '../../src/store/storage';
 import { radius, spacing } from '../../src/styles/theme';
 
@@ -41,7 +45,7 @@ function countDraftEntries(draft: CaptureDraft | null): EntryCounts {
 }
 
 export default function AssignSessionScreen() {
-    const { colors } = useAppTheme();
+    const { colors, settings } = useAppTheme();
     const styles = createStyles(colors);
     const [draft, setDraft] = useState<CaptureDraft | null>(null);
     const [projects, setProjects] = useState<Project[]>([]);
@@ -71,6 +75,23 @@ export default function AssignSessionScreen() {
     }, [loadData]));
 
     const counts = useMemo(() => countDraftEntries(draft), [draft]);
+
+    const startBackgroundSummary = (session: Session) => {
+        if (!settings.aiEnabled || !defaultTemplates[0]) {
+            return;
+        }
+
+        void (async () => {
+            const savedEntries = await getEntriesForSession(session.id);
+            await requestSummary({
+                session,
+                entries: savedEntries,
+                template: defaultTemplates[0],
+            });
+        })().catch(error => {
+            console.warn('Background summary request failed', error);
+        });
+    };
 
     const handleSaveSession = async () => {
         if (!draft) {
@@ -109,6 +130,7 @@ export default function AssignSessionScreen() {
             }
 
             const session = await finalizeCaptureDraft(draft, projectId);
+            startBackgroundSummary(session);
             const fromPlusFlow = !draft.projectId;
             router.replace(`/session/${session.id}${fromPlusFlow ? '?fromPlusFlow=true' : ''}` as any);
         } catch (error) {

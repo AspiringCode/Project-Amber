@@ -1,15 +1,26 @@
-import React, { useCallback, useState } from 'react';
-import { Alert, StyleSheet, Switch, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Alert, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
-import { Database, ListTree, LogOut, Moon, Plus, Sun, Trash2, Video } from 'lucide-react-native';
+import { CheckCircle2, Database, KeyRound, ListTree, LogOut, Moon, Plus, ShieldCheck, Sparkles, Sun, Trash2, Video, XCircle } from 'lucide-react-native';
 
 import { Card } from '../../src/components/Card';
 import { Typography } from '../../src/components/Typography';
 import { Button } from '../../src/components/Button';
 import { useAppTheme } from '../../src/styles/ThemeProvider';
 import { spacing } from '../../src/styles/theme';
-import { addSampleContent, clearStoredContent, getStorageSummary, type StorageSummary } from '../../src/store/storage';
+import {
+    addSampleContent,
+    clearStoredContent,
+    getBackendToken,
+    getStorageSummary,
+    setBackendToken,
+    type StorageSummary,
+} from '../../src/store/storage';
+import { fetchBackendConfig, pingHealth } from '../../src/api/health';
+import { getBackendUrl } from '../../src/api/config';
+
+type ConnState = 'idle' | 'testing' | 'ok' | 'error';
 
 export default function SettingsScreen() {
     const { colors, settings, updateSetting } = useAppTheme();
@@ -22,6 +33,13 @@ export default function SettingsScreen() {
     });
     const [isStorageBusy, setIsStorageBusy] = useState(false);
 
+    // Backend config
+    const [tokenInput, setTokenInput] = useState('');
+    const [tokenSaving, setTokenSaving] = useState(false);
+    const [connState, setConnState] = useState<ConnState>('idle');
+    const [connError, setConnError] = useState<string | null>(null);
+    const backendUrl = getBackendUrl();
+
     const loadStorageSummary = useCallback(async () => {
         setStorageSummary(await getStorageSummary());
     }, []);
@@ -29,6 +47,13 @@ export default function SettingsScreen() {
     useFocusEffect(useCallback(() => {
         loadStorageSummary();
     }, [loadStorageSummary]));
+
+    useEffect(() => {
+        (async () => {
+            const tok = await getBackendToken();
+            if (tok) setTokenInput(tok);
+        })();
+    }, []);
 
     const handleLogout = () => {
         Alert.alert('Logout', 'You have been logged out (Mock).', [
@@ -71,11 +96,50 @@ export default function SettingsScreen() {
         );
     };
 
+    const handleSaveToken = async () => {
+        setTokenSaving(true);
+        try {
+            await setBackendToken(tokenInput);
+            setConnState('idle');
+            setConnError(null);
+            Alert.alert('Saved', 'Backend access token saved.');
+        } finally {
+            setTokenSaving(false);
+        }
+    };
+
+    const handleTestConnection = async () => {
+        setConnState('testing');
+        setConnError(null);
+        try {
+            // 1) health (no auth)
+            await pingHealth();
+            // 2) config (auth required)
+            await fetchBackendConfig();
+            setConnState('ok');
+        } catch (err) {
+            setConnState('error');
+            setConnError(err instanceof Error ? err.message : 'Unknown error');
+        }
+    };
+
+    const handleAiToggle = async (next: boolean) => {
+        if (next && !settings.aiConsentAcceptedAt) {
+            // Force first-run consent. The privacy screen will set aiEnabled itself.
+            router.push({ pathname: '/privacy', params: { intent: 'enable-ai' } } as never);
+            return;
+        }
+        await updateSetting('aiEnabled', next);
+    };
+
+    const connColor = connState === 'ok' ? colors.success : connState === 'error' ? colors.danger : colors.textSecondary;
+    const ConnIcon = connState === 'ok' ? CheckCircle2 : connState === 'error' ? XCircle : null;
+
     return (
         <SafeAreaView style={styles.safeArea}>
             <View style={styles.container}>
                 <Typography variant="h2" style={{ marginBottom: spacing.sm }}>App Settings</Typography>
-                
+
                 <Card style={styles.settingCard}>
                     <View style={styles.settingRow}>
                         <View style={styles.settingIconText}>
@@ -95,6 +159,83 @@ export default function SettingsScreen() {
 
                 <Card style={styles.settingCard}>
                     <View style={styles.settingRow}>
+                        <View style={styles.settingIconText}>
+                            <Sparkles size={24} color={colors.primary} />
+                            <View>
+                                <Typography variant="h3">AI summaries</Typography>
+                                <Typography variant="caption" color={colors.textSecondary}>
+                                    {settings.aiEnabled ? 'On — Generate uses Claude.' : 'Off — placeholder summaries only.'}
+                                </Typography>
+                            </View>
+                        </View>
+                        <Switch
+                            value={settings.aiEnabled}
+                            onValueChange={handleAiToggle}
+                            trackColor={{ false: colors.border, true: colors.primary }}
+                        />
+                    </View>
+                    <View style={styles.optionsRow}>
+                        <Button
+                            title={settings.aiConsentAcceptedAt ? 'Review privacy details' : 'Read what gets sent to Anthropic'}
+                            icon={<ShieldCheck size={18} color={colors.secondaryText} />}
+                            variant="secondary"
+                            onPress={() => router.push('/privacy' as never)}
+                        />
+                    </View>
+                </Card>
+
+                <Card style={styles.settingCard}>
+                    <View style={styles.settingRow}>
+                        <View style={styles.settingIconText}>
+                            <KeyRound size={24} color={colors.textSecondary} />
+                            <View>
+                                <Typography variant="h3">Backend access token</Typography>
+                                <Typography variant="caption" color={colors.textSecondary}>
+                                    {backendUrl ? backendUrl : 'No backend URL configured (set EXPO_PUBLIC_AMBER_BACKEND_URL).'}
+                                </Typography>
+                            </View>
+                        </View>
+                    </View>
+                    <TextInput
+                        value={tokenInput}
+                        onChangeText={setTokenInput}
+                        placeholder="Paste token (tok_...)"
+                        placeholderTextColor={colors.textTertiary}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        secureTextEntry
+                        style={styles.tokenInput}
+                    />
+                    <View style={styles.optionsRow}>
+                        <Button
+                            title="Save token"
+                            variant="primary"
+                            loading={tokenSaving}
+                            onPress={handleSaveToken}
+                            disabled={tokenSaving}
+                        />
+                        <Button
+                            title={connState === 'testing' ? 'Testing…' : 'Test connection'}
+                            variant="secondary"
+                            loading={connState === 'testing'}
+                            onPress={handleTestConnection}
+                            disabled={!backendUrl}
+                        />
+                    </View>
+                    {connState !== 'idle' ? (
+                        <View style={styles.connStatusRow}>
+                            {ConnIcon ? <ConnIcon size={16} color={connColor} /> : null}
+                            <Typography variant="caption" color={connColor}>
+                                {connState === 'ok' ? 'Connected — token and config look good.'
+                                    : connState === 'error' ? `Could not connect: ${connError ?? 'unknown'}`
+                                    : 'Testing…'}
+                            </Typography>
+                        </View>
+                    ) : null}
+                </Card>
+
+                <Card style={styles.settingCard}>
+                    <View style={styles.settingRow}>
                          <View style={styles.settingIconText}>
                              <Video size={24} color={colors.textSecondary} />
                              <View>
@@ -103,22 +244,22 @@ export default function SettingsScreen() {
                              </View>
                          </View>
                     </View>
-                    
+
                     <View style={styles.optionsRow}>
-                        <Button 
-                            title="Always Save" 
+                        <Button
+                            title="Always Save"
                             variant={settings.videoPreference === 'SAVE_ALL' ? 'primary' : 'secondary'}
                             style={styles.optionBtn}
                             onPress={() => updateSetting('videoPreference', 'SAVE_ALL')}
                         />
-                        <Button 
-                            title="Just Frames" 
+                        <Button
+                            title="Just Frames"
                             variant={settings.videoPreference === 'EXTRACT_FRAMES' ? 'primary' : 'secondary'}
                             style={styles.optionBtn}
                             onPress={() => updateSetting('videoPreference', 'EXTRACT_FRAMES')}
                         />
-                         <Button 
-                            title="Ask Me" 
+                         <Button
+                            title="Ask Me"
                             variant={settings.videoPreference === 'ASK_EVERY_TIME' ? 'primary' : 'secondary'}
                             style={styles.optionBtn}
                             onPress={() => updateSetting('videoPreference', 'ASK_EVERY_TIME')}
@@ -216,4 +357,11 @@ const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
             backgroundColor: colors.secondary,
             alignItems: 'center',
         },
+        tokenInput: {
+            marginTop: spacing.md,
+            borderWidth: 1, borderColor: colors.border, borderRadius: 10,
+            paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
+            color: colors.text, backgroundColor: colors.card,
+        },
+        connStatusRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: spacing.sm },
     });

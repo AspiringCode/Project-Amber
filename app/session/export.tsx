@@ -1,13 +1,14 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, Check, Copy, Download } from 'lucide-react-native';
 import * as FileSystem from 'expo-file-system/legacy';
-import React, { useEffect, useState } from 'react';
-import { Clipboard, ScrollView, StyleSheet, View, Alert } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { ActivityIndicator, Alert, Clipboard, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
 import { Typography } from '../../src/components/Typography';
+import { requestSummary } from '../../src/api/summarize';
 import { useAppTheme } from '../../src/styles/ThemeProvider';
 import { AudioEntry, defaultTemplates, NoteEntry, Session, SessionEntry, getEntriesForSession, getSessionById } from '../../src/store/storage';
 import { radius, spacing } from '../../src/styles/theme';
@@ -19,28 +20,34 @@ type SummarySection = {
 
 export default function ExportSummaryScreen() {
     const { sessionId } = useLocalSearchParams<{ sessionId: string }>();
-    const { colors } = useAppTheme();
+    const { colors, settings } = useAppTheme();
     const styles = createStyles(colors);
     const [session, setSession] = useState<Session | null>(null);
     const [entries, setEntries] = useState<SessionEntry[]>([]);
     const [copied, setCopied] = useState(false);
     const [savedFileUri, setSavedFileUri] = useState<string | null>(null);
     const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(defaultTemplates[0]?.id ?? null);
+    const [isGenerating, setIsGenerating] = useState(false);
+    const [generateError, setGenerateError] = useState<string | null>(null);
 
-    useEffect(() => {
-        async function loadData() {
-            if (!sessionId) return;
-            const s = await getSessionById(sessionId);
-            if (s) {
-                setSession(s);
-                const e = await getEntriesForSession(s.id);
-                setEntries(e);
-            }
+    const loadData = useCallback(async () => {
+        if (!sessionId) return;
+        const s = await getSessionById(sessionId);
+        if (s) {
+            setSession(s);
+            const e = await getEntriesForSession(s.id);
+            setEntries(e);
         }
-        loadData();
     }, [sessionId]);
 
+    useFocusEffect(useCallback(() => {
+        void loadData();
+    }, [loadData]));
+
     const selectedTemplate = defaultTemplates.find(template => template.id === selectedTemplateId) ?? null;
+    const activeAiSummary = session?.aiSummary && (!selectedTemplate || session.aiSummary.templateId === selectedTemplate.id)
+        ? session.aiSummary
+        : null;
 
     const getObservationLines = (): string[] =>
         entries.map(entry => {
@@ -61,7 +68,7 @@ export default function ExportSummaryScreen() {
             return `[${time}] Captured Visual: [Video] ${entry.label || 'Untitled capture'}`;
         });
 
-    const getSummarySections = (): SummarySection[] => {
+    const getRawFallbackSections = (): SummarySection[] => {
         const observationLines = getObservationLines();
 
         if (!selectedTemplate) {
@@ -97,10 +104,18 @@ export default function ExportSummaryScreen() {
         });
     };
 
+    const getRenderedSections = (): SummarySection[] => {
+        if (settings.aiEnabled && activeAiSummary?.status === 'final') {
+            return activeAiSummary.sections;
+        }
+
+        return getRawFallbackSections();
+    };
+
     const getFullRawText = () => {
         if (!session) return '';
 
-        const sections = getSummarySections();
+        const sections = getRenderedSections();
         let generated = `# Documentation Summary: ${session.title}\n`;
         generated += `Date: ${new Date(session.createdAt).toLocaleDateString()}\n`;
         generated += `Template: ${selectedTemplate?.name || 'Standard Summary'}\n\n`;
@@ -111,6 +126,24 @@ export default function ExportSummaryScreen() {
         });
 
         return generated.trimEnd();
+    };
+
+    const handleGenerateSummary = async () => {
+        if (!session || !selectedTemplate) return;
+
+        setGenerateError(null);
+        setIsGenerating(true);
+
+        try {
+            const summary = await requestSummary({ session, entries, template: selectedTemplate });
+            setSession({ ...session, aiSummary: summary });
+        } catch (error) {
+            const message = error instanceof Error ? error.message : 'Could not generate summary.';
+            setGenerateError(message);
+            await loadData();
+        } finally {
+            setIsGenerating(false);
+        }
     };
 
     const handleCopy = () => {
@@ -143,7 +176,9 @@ export default function ExportSummaryScreen() {
 
     if (!session) return null;
 
-    const sections = getSummarySections();
+    const sections = getRenderedSections();
+    const summaryError = generateError ?? activeAiSummary?.errorMessage ?? null;
+    const isPending = settings.aiEnabled && !summaryError && (isGenerating || activeAiSummary?.status === 'pending');
 
     return (
         <SafeAreaView style={styles.safeArea}>
@@ -173,6 +208,40 @@ export default function ExportSummaryScreen() {
                     </View>
                 </Card>
 
+                {settings.aiEnabled ? (
+                    <Card style={styles.summaryCard}>
+                        <Typography variant="h3" style={{ marginBottom: spacing.sm }}>
+                            AI Summary
+                        </Typography>
+                        {isPending ? (
+                            <View style={styles.statusRow}>
+                                <ActivityIndicator color={colors.primary} />
+                                <Typography variant="body2" color={colors.textSecondary}>
+                                    Asking Claude...
+                                </Typography>
+                            </View>
+                        ) : null}
+                        {summaryError ? (
+                            <View style={styles.errorBanner}>
+                                <Typography variant="body2" color={colors.danger}>
+                                    {summaryError}
+                                </Typography>
+                                <Typography variant="caption" color={colors.textSecondary} style={{ marginTop: spacing.xs }}>
+                                    Showing the local fallback summary below.
+                                </Typography>
+                            </View>
+                        ) : null}
+                        <Button
+                            title={activeAiSummary?.status === 'final' ? 'Refresh Summary' : 'Generate Summary'}
+                            variant="primary"
+                            loading={isGenerating}
+                            disabled={!selectedTemplate || entries.length === 0}
+                            onPress={() => void handleGenerateSummary()}
+                            style={styles.actionBtn}
+                        />
+                    </Card>
+                ) : null}
+
                 {sections.map(section => (
                     <Card key={section.title} style={styles.summaryCard}>
                         <Typography variant="h3" style={{ marginBottom: spacing.sm }}>{section.title}</Typography>
@@ -183,7 +252,7 @@ export default function ExportSummaryScreen() {
                                 color={colors.textSecondary}
                                 style={{ marginBottom: index === section.lines.length - 1 ? 0 : spacing.sm }}
                             >
-                                {`• ${line}`}
+                                {`- ${line}`}
                             </Typography>
                         ))}
                     </Card>
@@ -235,6 +304,20 @@ const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
         templateButton: {
             paddingVertical: spacing.sm,
             paddingHorizontal: spacing.md,
+        },
+        statusRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: spacing.sm,
+            marginBottom: spacing.sm,
+        },
+        errorBanner: {
+            borderWidth: 1,
+            borderColor: colors.danger,
+            borderRadius: radius.sm,
+            padding: spacing.sm,
+            marginBottom: spacing.sm,
+            backgroundColor: colors.background,
         },
         actionBar: {
             position: 'absolute',

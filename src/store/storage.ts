@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 
-import { AppSettings, CaptureDraft, MaterialReference, Project, Session, SessionEntry, Template, UserTemplate } from '../types';
+import { AiSummary, AppSettings, CaptureDraft, MaterialReference, Project, Session, SessionEntry, Template, UserTemplate } from '../types';
 export * from '../types';
 
 // Mock initial templates
@@ -33,6 +33,7 @@ export const KEYS = {
     SETTINGS: '@amber_settings',
     USER_TEMPLATES: '@amber_user_templates',
     CAPTURE_DRAFT: '@amber_capture_draft',
+    BACKEND_TOKEN: '@amber_backend_token',
 };
 
 export type StorageSummary = {
@@ -443,13 +444,16 @@ export const getStorageSummary = async (): Promise<StorageSummary> => {
 
 export const defaultSettings: AppSettings = {
     isDarkMode: true,
-    videoPreference: 'ASK_EVERY_TIME'
+    videoPreference: 'ASK_EVERY_TIME',
+    aiEnabled: false,
 };
 
 export const getSettings = async (): Promise<AppSettings> => {
     try {
         const json = await AsyncStorage.getItem(KEYS.SETTINGS);
-        return json ? JSON.parse(json) : defaultSettings;
+        if (!json) return defaultSettings;
+        // Merge so older stored shapes pick up new defaults safely.
+        return { ...defaultSettings, ...JSON.parse(json) };
     } catch {
         return defaultSettings;
     }
@@ -461,4 +465,31 @@ export const saveSettings = async (settings: AppSettings): Promise<void> => {
     } catch (error) {
         console.error('Error saving settings', error);
     }
+};
+
+// Backend token (Phase 0)
+export const getBackendToken = async (): Promise<string | null> => {
+    try {
+        return await AsyncStorage.getItem(KEYS.BACKEND_TOKEN);
+    } catch {
+        return null;
+    }
+};
+
+export const setBackendToken = async (token: string | null): Promise<void> => {
+    try {
+        if (token == null || token.trim() === '') {
+            await AsyncStorage.removeItem(KEYS.BACKEND_TOKEN);
+        } else {
+            await AsyncStorage.setItem(KEYS.BACKEND_TOKEN, token.trim());
+        }
+    } catch (error) {
+        console.error('Error saving backend token', error);
+    }
+};
+
+export const saveAiSummary = async (sessionId: string, summary: AiSummary): Promise<void> => {
+    const session = await getSessionById(sessionId);
+    if (!session) return;
+    await saveSession({ ...session, aiSummary: summary });
 };

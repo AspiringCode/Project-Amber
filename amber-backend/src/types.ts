@@ -1,0 +1,87 @@
+// Source of truth for backend ↔ app contract.
+// MUST stay in lockstep with project-amber/src/api/types.ts.
+// When you change one, change the other.
+
+export type SummaryStatus = 'draft' | 'final' | 'pending';
+
+export interface BackendConfig {
+    models: { summary: string };
+    features: { aiSummariesEnabled: boolean };
+    limits: {
+        maxTokensSummary: number;
+        rateLimitPerTokenPerHour: number;
+    };
+    prompts: { version: string };
+}
+
+export interface StartSessionReq {
+    clientSessionId: string;
+    projectId: string;
+    title: string;
+    startContext?: string;
+    templateId?: string;
+    templateFields?: { id: string; label: string; type: 'text' | 'multiline' }[];
+    startedAt: number;
+}
+
+export interface StartSessionRes {
+    serverSessionId: string;
+}
+
+export type FinalizeEntryKind = 'photo' | 'video' | 'audio' | 'note';
+
+export interface FinalizeEntry {
+    id: string;
+    type: FinalizeEntryKind;
+    timestamp: number;
+    label?: string;
+    text?: string;
+    transcript?: string;
+}
+
+export interface FinalizeReq {
+    entries: FinalizeEntry[];
+    startContext?: string;
+    templateId: string;
+    templateFields: { id: string; label: string; type: 'text' | 'multiline' }[];
+}
+
+export interface SummaryRes {
+    status: SummaryStatus;
+    updatedAt: number;
+    sections: { title: string; lines: string[] }[];
+    tokenUsage: { input: number; output: number };
+}
+
+export interface ApiErrorBody {
+    error: { code: string; message: string; retryable: boolean };
+}
+
+export interface HealthRes {
+    ok: true;
+    version: string;
+}
+
+// Token allowlist value shape (KV TOKENS namespace)
+export interface TokenRecord {
+    owner: string;
+    dailyTokenBudget: number; // sum(input+output) tokens per UTC day
+    createdAt?: number;
+    label?: string;
+}
+
+// Cloudflare bindings
+export interface Env {
+    DB: D1Database;
+    TOKENS: KVNamespace;
+    CONFIG: KVNamespace;
+    ANTHROPIC_API_KEY: string;
+    AMBER_VERSION: string;
+    PROMPTS_VERSION: string;
+}
+
+// Hono context variables we set in middleware
+export interface AppVars {
+    owner: string;
+    tokenRecord: TokenRecord;
+}

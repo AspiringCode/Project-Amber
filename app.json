@@ -55,6 +55,9 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "AMBER_BACKEND_URL": ""
     }
   }
 }

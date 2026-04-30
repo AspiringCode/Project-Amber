@@ -39,6 +39,7 @@ function RootNavigator() {
         <Stack.Screen name="export/formats" options={{ headerShown: false }} />
         <Stack.Screen name="export/preview" options={{ headerShown: false }} />
         <Stack.Screen name="export/coming-soon" options={{ headerShown: false }} />
+        <Stack.Screen name="privacy" options={{ headerShown: false, presentation: 'modal' }} />
       </Stack>
     </GestureHandlerRootView>
   );

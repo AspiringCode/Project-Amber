@@ -55,6 +55,21 @@ export interface Session {
   title: string;
   createdAt: number;
   ignored?: boolean;
+  // Phase 0 additions for AI backend
+  startContext?: string;
+  serverSessionId?: string;
+  aiSummary?: AiSummary;
+  // Reserved for later phases (Phase 2+): ambientRecording
+}
+
+export interface AiSummary {
+  sections: { title: string; lines: string[] }[];
+  updatedAt: number;
+  status: 'draft' | 'final' | 'pending';
+  templateId?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  errorMessage?: string;
 }
 
 export interface TemplateField {
@@ -91,6 +106,9 @@ export type VideoPreference = 'SAVE_ALL' | 'EXTRACT_FRAMES' | 'ASK_EVERY_TIME';
 export interface AppSettings {
   isDarkMode: boolean;
   videoPreference: VideoPreference;
+  // Phase 0 additions
+  aiEnabled: boolean;
+  aiConsentAcceptedAt?: number;
 }
 
 export interface CaptureDraft {

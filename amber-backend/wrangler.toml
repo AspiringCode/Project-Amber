@@ -1,0 +1,34 @@
+name = "amber-backend"
+main = "src/index.ts"
+compatibility_date = "2025-01-09"
+compatibility_flags = ["nodejs_compat"]
+
+# Backend version surfaced via /v1/health
+[vars]
+AMBER_VERSION = "0.1.0"
+PROMPTS_VERSION = "p1"
+
+# D1 — relational store for sessions, summaries, token usage
+[[d1_databases]]
+binding = "DB"
+database_name = "amber"
+database_id = "REPLACE_ME_AFTER_wrangler_d1_create"
+
+# KV — bearer token allowlist
+[[kv_namespaces]]
+binding = "TOKENS"
+id = "REPLACE_ME_AFTER_wrangler_kv_namespace_create"
+
+# KV — runtime BackendConfig (cost knobs)
+[[kv_namespaces]]
+binding = "CONFIG"
+id = "REPLACE_ME_AFTER_wrangler_kv_namespace_create"
+
+# Allow loading prompt files at build time
+[[rules]]
+type = "Text"
+globs = ["**/*.md"]
+fallthrough = true
+
+# Secrets (set with `wrangler secret put`):
+#   ANTHROPIC_API_KEY
