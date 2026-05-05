@@ -36,18 +36,18 @@ export async function upsertSession(
     owner: string,
     body: StartSessionReq,
 ): Promise<SessionRow> {
-    const existing = await env.DB
-        .prepare('SELECT * FROM sessions WHERE owner = ? AND client_session_id = ?')
-        .bind(owner, body.clientSessionId)
-        .first<SessionRow>();
-    if (existing) return existing;
-
     const id = ulid();
     const templateFieldsJson = body.templateFields ? JSON.stringify(body.templateFields) : null;
     await env.DB
         .prepare(`INSERT INTO sessions
             (id, client_session_id, owner, project_id, title, start_context, template_id, template_fields_json, started_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(owner, client_session_id) DO UPDATE SET
+                project_id = excluded.project_id,
+                title = excluded.title,
+                start_context = COALESCE(excluded.start_context, sessions.start_context),
+                template_id = COALESCE(excluded.template_id, sessions.template_id),
+                template_fields_json = COALESCE(excluded.template_fields_json, sessions.template_fields_json)`)
         .bind(
             id,
             body.clientSessionId,
@@ -62,10 +62,10 @@ export async function upsertSession(
         .run();
 
     const row = await env.DB
-        .prepare('SELECT * FROM sessions WHERE id = ?')
-        .bind(id)
+        .prepare('SELECT * FROM sessions WHERE owner = ? AND client_session_id = ?')
+        .bind(owner, body.clientSessionId)
         .first<SessionRow>();
-    if (!row) throw new Error('Failed to read back session after insert.');
+    if (!row) throw new Error('Failed to read back session after upsert.');
     return row;
 }
 
@@ -152,19 +152,48 @@ export async function getTodaysTokenTotal(env: Env, owner: string): Promise<numb
 
 // --- request body helpers (kept here so route files stay small) -----------
 
+const ENTRY_TYPES = new Set(['photo', 'video', 'audio', 'note']);
+const FIELD_TYPES = new Set(['text', 'multiline']);
+
+function isNonEmptyString(value: unknown): value is string {
+    return typeof value === 'string' && value.trim().length > 0;
+}
+
 export function isFinalizeReq(value: unknown): value is FinalizeReq {
     if (!value || typeof value !== 'object') return false;
     const v = value as Partial<FinalizeReq>;
-    return Array.isArray(v.entries)
-        && typeof v.templateId === 'string'
-        && Array.isArray(v.templateFields);
+    if (!Array.isArray(v.entries) || !isNonEmptyString(v.templateId) || !Array.isArray(v.templateFields)) {
+        return false;
+    }
+
+    const entriesValid = v.entries.every(entry => {
+        if (!entry || typeof entry !== 'object') return false;
+        const e = entry as unknown as Record<string, unknown>;
+        if (!isNonEmptyString(e.id) || !ENTRY_TYPES.has(String(e.type)) || typeof e.timestamp !== 'number') {
+            return false;
+        }
+        if (e.type === 'note' && typeof e.text !== 'string') return false;
+        if (e.type === 'audio' && e.transcript !== undefined && typeof e.transcript !== 'string') return false;
+        if (e.label !== undefined && typeof e.label !== 'string') return false;
+        return true;
+    });
+
+    const fieldsValid = v.templateFields.every(field => {
+        if (!field || typeof field !== 'object') return false;
+        const f = field as unknown as Record<string, unknown>;
+        return isNonEmptyString(f.id)
+            && isNonEmptyString(f.label)
+            && FIELD_TYPES.has(String(f.type));
+    });
+
+    return entriesValid && fieldsValid;
 }
 
 export function isStartSessionReq(value: unknown): value is StartSessionReq {
     if (!value || typeof value !== 'object') return false;
     const v = value as Partial<StartSessionReq>;
-    return typeof v.clientSessionId === 'string'
-        && typeof v.projectId === 'string'
-        && typeof v.title === 'string'
+    return isNonEmptyString(v.clientSessionId)
+        && isNonEmptyString(v.projectId)
+        && isNonEmptyString(v.title)
         && typeof v.startedAt === 'number';
 }

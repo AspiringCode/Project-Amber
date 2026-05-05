@@ -34,6 +34,7 @@ export const KEYS = {
     USER_TEMPLATES: '@amber_user_templates',
     CAPTURE_DRAFT: '@amber_capture_draft',
     BACKEND_TOKEN: '@amber_backend_token',
+    BACKEND_URL: '@amber_backend_url',
 };
 
 export type StorageSummary = {
@@ -485,6 +486,27 @@ export const setBackendToken = async (token: string | null): Promise<void> => {
         }
     } catch (error) {
         console.error('Error saving backend token', error);
+    }
+};
+
+export const getBackendUrlOverride = async (): Promise<string | null> => {
+    try {
+        return await AsyncStorage.getItem(KEYS.BACKEND_URL);
+    } catch {
+        return null;
+    }
+};
+
+export const setBackendUrlOverride = async (url: string | null): Promise<void> => {
+    try {
+        const normalized = url?.trim().replace(/\/+$/, '') ?? '';
+        if (!normalized) {
+            await AsyncStorage.removeItem(KEYS.BACKEND_URL);
+        } else {
+            await AsyncStorage.setItem(KEYS.BACKEND_URL, normalized);
+        }
+    } catch (error) {
+        console.error('Error saving backend URL', error);
     }
 };
 

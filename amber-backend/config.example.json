@@ -1,0 +1,15 @@
+{
+  "models": {
+    "summary": "claude-sonnet-4-6"
+  },
+  "features": {
+    "aiSummariesEnabled": true
+  },
+  "limits": {
+    "maxTokensSummary": 1200,
+    "rateLimitPerTokenPerHour": 60
+  },
+  "prompts": {
+    "version": "p1"
+  }
+}

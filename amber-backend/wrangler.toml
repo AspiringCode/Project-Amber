@@ -12,17 +12,17 @@ PROMPTS_VERSION = "p1"
 [[d1_databases]]
 binding = "DB"
 database_name = "amber"
-database_id = "REPLACE_ME_AFTER_wrangler_d1_create"
+database_id = "00000000-0000-0000-0000-000000000000"
 
 # KV — bearer token allowlist
 [[kv_namespaces]]
 binding = "TOKENS"
-id = "REPLACE_ME_AFTER_wrangler_kv_namespace_create"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
 
 # KV — runtime BackendConfig (cost knobs)
 [[kv_namespaces]]
 binding = "CONFIG"
-id = "REPLACE_ME_AFTER_wrangler_kv_namespace_create"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
 
 # Allow loading prompt files at build time
 [[rules]]

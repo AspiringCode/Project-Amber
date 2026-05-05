@@ -12,8 +12,10 @@ import { spacing } from '../../src/styles/theme';
 import {
     addSampleContent,
     clearStoredContent,
+    getBackendUrlOverride,
     getBackendToken,
     getStorageSummary,
+    setBackendUrlOverride,
     setBackendToken,
     type StorageSummary,
 } from '../../src/store/storage';
@@ -35,10 +37,12 @@ export default function SettingsScreen() {
 
     // Backend config
     const [tokenInput, setTokenInput] = useState('');
+    const [backendUrlInput, setBackendUrlInput] = useState(getBackendUrl());
     const [tokenSaving, setTokenSaving] = useState(false);
     const [connState, setConnState] = useState<ConnState>('idle');
     const [connError, setConnError] = useState<string | null>(null);
-    const backendUrl = getBackendUrl();
+    const bundledBackendUrl = getBackendUrl();
+    const effectiveBackendUrl = backendUrlInput.trim().replace(/\/+$/, '');
 
     const loadStorageSummary = useCallback(async () => {
         setStorageSummary(await getStorageSummary());
@@ -50,8 +54,12 @@ export default function SettingsScreen() {
 
     useEffect(() => {
         (async () => {
-            const tok = await getBackendToken();
+            const [tok, urlOverride] = await Promise.all([
+                getBackendToken(),
+                getBackendUrlOverride(),
+            ]);
             if (tok) setTokenInput(tok);
+            if (urlOverride) setBackendUrlInput(urlOverride);
         })();
     }, []);
 
@@ -99,10 +107,13 @@ export default function SettingsScreen() {
     const handleSaveToken = async () => {
         setTokenSaving(true);
         try {
-            await setBackendToken(tokenInput);
+            await Promise.all([
+                setBackendToken(tokenInput),
+                setBackendUrlOverride(backendUrlInput),
+            ]);
             setConnState('idle');
             setConnError(null);
-            Alert.alert('Saved', 'Backend access token saved.');
+            Alert.alert('Saved', 'Backend URL and access token saved.');
         } finally {
             setTokenSaving(false);
         }
@@ -112,6 +123,10 @@ export default function SettingsScreen() {
         setConnState('testing');
         setConnError(null);
         try {
+            await Promise.all([
+                setBackendToken(tokenInput),
+                setBackendUrlOverride(backendUrlInput),
+            ]);
             // 1) health (no auth)
             await pingHealth();
             // 2) config (auth required)
@@ -191,11 +206,21 @@ export default function SettingsScreen() {
                             <View>
                                 <Typography variant="h3">Backend access token</Typography>
                                 <Typography variant="caption" color={colors.textSecondary}>
-                                    {backendUrl ? backendUrl : 'No backend URL configured (set EXPO_PUBLIC_AMBER_BACKEND_URL).'}
+                                    {effectiveBackendUrl ? effectiveBackendUrl : 'No backend URL configured.'}
                                 </Typography>
                             </View>
                         </View>
                     </View>
+                    <TextInput
+                        value={backendUrlInput}
+                        onChangeText={setBackendUrlInput}
+                        placeholder={bundledBackendUrl || 'https://amber-backend.your-subdomain.workers.dev'}
+                        placeholderTextColor={colors.textTertiary}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        keyboardType="url"
+                        style={styles.tokenInput}
+                    />
                     <TextInput
                         value={tokenInput}
                         onChangeText={setTokenInput}
@@ -208,7 +233,7 @@ export default function SettingsScreen() {
                     />
                     <View style={styles.optionsRow}>
                         <Button
-                            title="Save token"
+                            title="Save access"
                             variant="primary"
                             loading={tokenSaving}
                             onPress={handleSaveToken}
@@ -219,7 +244,7 @@ export default function SettingsScreen() {
                             variant="secondary"
                             loading={connState === 'testing'}
                             onPress={handleTestConnection}
-                            disabled={!backendUrl}
+                            disabled={!effectiveBackendUrl}
                         />
                     </View>
                     {connState !== 'idle' ? (

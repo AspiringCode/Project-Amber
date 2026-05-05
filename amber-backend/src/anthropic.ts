@@ -100,6 +100,31 @@ function parseToolInput(input: unknown): ParsedSummary | null {
     return { sections: out };
 }
 
+function normalizeSummarySections(
+    sections: { title: string; lines: string[] }[],
+    expectedLabels: string[],
+): { title: string; lines: string[] }[] {
+    const byTitle = new Map<string, string[]>();
+
+    for (const section of sections) {
+        if (!expectedLabels.includes(section.title) || byTitle.has(section.title)) {
+            continue;
+        }
+
+        const lines = section.lines
+            .map(line => line.trim())
+            .filter(Boolean)
+            .slice(0, 8);
+
+        byTitle.set(section.title, lines.length ? lines : ['No matching observations captured.']);
+    }
+
+    return expectedLabels.map(title => ({
+        title,
+        lines: byTitle.get(title) ?? ['No matching observations captured.'],
+    }));
+}
+
 async function callAnthropic(
     client: Anthropic,
     model: string,
@@ -164,15 +189,7 @@ export async function generateSummary(
         const got = new Set(parsed.sections.map(s => s.title));
         const missing = expectedLabels.filter(l => !got.has(l));
         if (missing.length === 0 || attempt === 1) {
-            // Filter out hallucinated section titles before returning.
-            const allowed = new Set(expectedLabels);
-            const cleaned = parsed.sections.filter(s => allowed.has(s.title));
-            // Add stub for any still-missing fields so the UI never has holes.
-            for (const label of expectedLabels) {
-                if (!cleaned.some(s => s.title === label)) {
-                    cleaned.push({ title: label, lines: ['No matching observations captured.'] });
-                }
-            }
+            const cleaned = normalizeSummarySections(parsed.sections, expectedLabels);
             return { sections: cleaned, inputTokens: totalInput, outputTokens: totalOutput, model };
         }
 

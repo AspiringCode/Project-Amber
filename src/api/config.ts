@@ -1,6 +1,6 @@
 import Constants from 'expo-constants';
 
-import { getBackendToken } from '../store/storage';
+import { getBackendToken, getBackendUrlOverride } from '../store/storage';
 
 // EXPO_PUBLIC_AMBER_BACKEND_URL is read at build time and bundled. For dev,
 // set it via app.json `extra` or via the EAS env. It MUST be reachable from
@@ -9,10 +9,12 @@ const FROM_ENV = process.env.EXPO_PUBLIC_AMBER_BACKEND_URL;
 const FROM_EXTRA =
     (Constants.expoConfig?.extra as Record<string, unknown> | undefined)?.AMBER_BACKEND_URL;
 
-export function getBackendUrl(): string {
+export function getBundledBackendUrl(): string {
     const url = (FROM_ENV ?? (typeof FROM_EXTRA === 'string' ? FROM_EXTRA : '')) || '';
     return url.replace(/\/+$/, '');
 }
+
+export const getBackendUrl = getBundledBackendUrl;
 
 export interface ResolvedAuth {
     url: string;
@@ -20,7 +22,8 @@ export interface ResolvedAuth {
 }
 
 export async function resolveAuth(): Promise<ResolvedAuth> {
-    const url = getBackendUrl();
+    const overrideUrl = await getBackendUrlOverride();
+    const url = overrideUrl?.trim().replace(/\/+$/, '') || getBundledBackendUrl();
     const token = await getBackendToken();
     return { url, token };
 }
