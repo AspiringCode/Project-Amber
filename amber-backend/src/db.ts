@@ -89,6 +89,9 @@ export interface SummaryRow {
     updated_at: number;
     input_tokens: number;
     output_tokens: number;
+    idempotency_key: string | null;
+    error_code: string | null;
+    error_message: string | null;
 }
 
 export async function getSummaryRow(env: Env, sessionId: string): Promise<SummaryRow | null> {
@@ -98,27 +101,57 @@ export async function getSummaryRow(env: Env, sessionId: string): Promise<Summar
         .first<SummaryRow>();
 }
 
-export async function upsertSummary(
+export async function getFinalSummaryByIdempotencyKey(
     env: Env,
     sessionId: string,
-    status: SummaryStatus,
-    sections: { title: string; lines: string[] }[],
-    inputTokens: number,
-    outputTokens: number,
-): Promise<SummaryRow> {
+    idempotencyKey: string,
+): Promise<SummaryRow | null> {
+    return await env.DB
+        .prepare(`SELECT * FROM summaries
+                  WHERE session_id = ? AND idempotency_key = ? AND status = 'final'`)
+        .bind(sessionId, idempotencyKey)
+        .first<SummaryRow>();
+}
+
+export interface UpsertSummaryArgs {
+    sessionId: string;
+    status: SummaryStatus;
+    sections: { title: string; lines: string[] }[];
+    inputTokens: number;
+    outputTokens: number;
+    idempotencyKey?: string | null;
+    errorCode?: string | null;
+    errorMessage?: string | null;
+}
+
+export async function upsertSummary(env: Env, args: UpsertSummaryArgs): Promise<SummaryRow> {
     const updatedAt = Date.now();
     await env.DB
-        .prepare(`INSERT INTO summaries (session_id, status, sections_json, updated_at, input_tokens, output_tokens)
-                  VALUES (?, ?, ?, ?, ?, ?)
+        .prepare(`INSERT INTO summaries
+                  (session_id, status, sections_json, updated_at, input_tokens, output_tokens, idempotency_key, error_code, error_message)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                   ON CONFLICT(session_id) DO UPDATE SET
                     status = excluded.status,
                     sections_json = excluded.sections_json,
                     updated_at = excluded.updated_at,
                     input_tokens = summaries.input_tokens + excluded.input_tokens,
-                    output_tokens = summaries.output_tokens + excluded.output_tokens`)
-        .bind(sessionId, status, JSON.stringify(sections), updatedAt, inputTokens, outputTokens)
+                    output_tokens = summaries.output_tokens + excluded.output_tokens,
+                    idempotency_key = COALESCE(excluded.idempotency_key, summaries.idempotency_key),
+                    error_code = excluded.error_code,
+                    error_message = excluded.error_message`)
+        .bind(
+            args.sessionId,
+            args.status,
+            JSON.stringify(args.sections),
+            updatedAt,
+            args.inputTokens,
+            args.outputTokens,
+            args.idempotencyKey ?? null,
+            args.errorCode ?? null,
+            args.errorMessage ?? null,
+        )
         .run();
-    const row = await getSummaryRow(env, sessionId);
+    const row = await getSummaryRow(env, args.sessionId);
     if (!row) throw new Error('Failed to read back summary after upsert.');
     return row;
 }
@@ -162,7 +195,10 @@ function isNonEmptyString(value: unknown): value is string {
 export function isFinalizeReq(value: unknown): value is FinalizeReq {
     if (!value || typeof value !== 'object') return false;
     const v = value as Partial<FinalizeReq>;
-    if (!Array.isArray(v.entries) || !isNonEmptyString(v.templateId) || !Array.isArray(v.templateFields)) {
+    if (!Array.isArray(v.entries)
+        || !isNonEmptyString(v.templateId)
+        || !Array.isArray(v.templateFields)
+        || !isNonEmptyString(v.idempotencyKey)) {
         return false;
     }
 

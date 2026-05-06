@@ -1,14 +1,16 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, Check, Copy, Download } from 'lucide-react-native';
 import * as FileSystem from 'expo-file-system/legacy';
-import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, Clipboard, ScrollView, StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Alert, Clipboard, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
+import { SummaryProgress } from '../../src/components/SummaryProgress';
 import { Typography } from '../../src/components/Typography';
-import { requestSummary } from '../../src/api/summarize';
+import { cancelSummary, enqueueSummary, hasGeneratableContent, isSummaryInFlight } from '../../src/api/summaryQueue';
+import { useSummaryPolling } from '../../src/api/useSummaryPolling';
 import { useAppTheme } from '../../src/styles/ThemeProvider';
 import { AudioEntry, defaultTemplates, NoteEntry, Session, SessionEntry, getEntriesForSession, getSessionById } from '../../src/store/storage';
 import { radius, spacing } from '../../src/styles/theme';
@@ -43,6 +45,15 @@ export default function ExportSummaryScreen() {
     useFocusEffect(useCallback(() => {
         void loadData();
     }, [loadData]));
+
+    useSummaryPolling(session, settings.aiEnabled, setSession);
+
+    useEffect(() => {
+        if (!settings.aiEnabled && session && isSummaryInFlight(session.id)) {
+            cancelSummary(session.id);
+            void loadData();
+        }
+    }, [settings.aiEnabled, session, loadData]);
 
     const selectedTemplate = defaultTemplates.find(template => template.id === selectedTemplateId) ?? null;
     const activeAiSummary = session?.aiSummary && (!selectedTemplate || session.aiSummary.templateId === selectedTemplate.id)
@@ -135,7 +146,7 @@ export default function ExportSummaryScreen() {
         setIsGenerating(true);
 
         try {
-            const summary = await requestSummary({ session, entries, template: selectedTemplate });
+            const summary = await enqueueSummary({ session, entries, template: selectedTemplate });
             setSession({ ...session, aiSummary: summary });
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Could not generate summary.';
@@ -178,7 +189,6 @@ export default function ExportSummaryScreen() {
 
     const sections = getRenderedSections();
     const summaryError = generateError ?? activeAiSummary?.errorMessage ?? null;
-    const isPending = settings.aiEnabled && !summaryError && (isGenerating || activeAiSummary?.status === 'pending');
 
     return (
         <SafeAreaView style={styles.safeArea}>
@@ -208,39 +218,67 @@ export default function ExportSummaryScreen() {
                     </View>
                 </Card>
 
-                {settings.aiEnabled ? (
-                    <Card style={styles.summaryCard}>
-                        <Typography variant="h3" style={{ marginBottom: spacing.sm }}>
-                            AI Summary
-                        </Typography>
-                        {isPending ? (
-                            <View style={styles.statusRow}>
-                                <ActivityIndicator color={colors.primary} />
+                {settings.aiEnabled ? (() => {
+                    const status = activeAiSummary?.status ?? 'idle';
+                    const running = status === 'registering' || status === 'generating' || status === 'persisting' || status === 'pending';
+                    const generatable = hasGeneratableContent(entries);
+
+                    if (!generatable) {
+                        return (
+                            <Card style={styles.summaryCard}>
+                                <Typography variant="h3" style={{ marginBottom: spacing.sm }}>AI Summary</Typography>
                                 <Typography variant="body2" color={colors.textSecondary}>
-                                    Asking Claude...
+                                    Add a typed note or record audio to enable AI summary. Photo-only summaries land in Phase 5 (vision).
                                 </Typography>
-                            </View>
-                        ) : null}
-                        {summaryError ? (
-                            <View style={styles.errorBanner}>
-                                <Typography variant="body2" color={colors.danger}>
-                                    {summaryError}
-                                </Typography>
-                                <Typography variant="caption" color={colors.textSecondary} style={{ marginTop: spacing.xs }}>
-                                    Showing the local fallback summary below.
-                                </Typography>
-                            </View>
-                        ) : null}
-                        <Button
-                            title={activeAiSummary?.status === 'final' ? 'Refresh Summary' : 'Generate Summary'}
-                            variant="primary"
-                            loading={isGenerating}
-                            disabled={!selectedTemplate || entries.length === 0}
-                            onPress={() => void handleGenerateSummary()}
-                            style={styles.actionBtn}
-                        />
-                    </Card>
-                ) : null}
+                            </Card>
+                        );
+                    }
+
+                    if (running) {
+                        return (
+                            <SummaryProgress
+                                status={status}
+                                onCancel={() => {
+                                    if (session) cancelSummary(session.id);
+                                    void loadData();
+                                }}
+                            />
+                        );
+                    }
+
+                    if (status === 'error') {
+                        return (
+                            <SummaryProgress
+                                status="error"
+                                errorMessage={summaryError ?? 'Summary failed.'}
+                                onRetry={() => void handleGenerateSummary()}
+                            />
+                        );
+                    }
+
+                    if (status === 'cancelled') {
+                        return (
+                            <SummaryProgress
+                                status="cancelled"
+                                onRetry={() => void handleGenerateSummary()}
+                            />
+                        );
+                    }
+
+                    return (
+                        <Card style={styles.summaryCard}>
+                            <Typography variant="h3" style={{ marginBottom: spacing.sm }}>AI Summary</Typography>
+                            <Button
+                                title={activeAiSummary?.status === 'final' ? 'Refresh Summary' : 'Generate Summary'}
+                                variant="primary"
+                                loading={isGenerating || isSummaryInFlight(session?.id ?? '')}
+                                disabled={!selectedTemplate || entries.length === 0}
+                                onPress={() => void handleGenerateSummary()}
+                                style={styles.actionBtn}
+                            />
+                        </Card>
+                    );
+                })() : null}
 
                 {sections.map(section => (
                     <Card key={section.title} style={styles.summaryCard}>

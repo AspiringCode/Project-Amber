@@ -20,12 +20,17 @@ CREATE INDEX IF NOT EXISTS idx_sessions_owner ON sessions(owner, started_at);
 
 CREATE TABLE IF NOT EXISTS summaries (
   session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
-  status TEXT NOT NULL CHECK(status IN ('draft','final','pending')),
+  status TEXT NOT NULL CHECK(status IN ('draft','final','pending','idle','registering','generating','persisting','error','cancelled')),
   sections_json TEXT NOT NULL,
   updated_at INTEGER NOT NULL,
   input_tokens INTEGER NOT NULL DEFAULT 0,
-  output_tokens INTEGER NOT NULL DEFAULT 0
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  idempotency_key TEXT,
+  error_code TEXT,
+  error_message TEXT
 );
+
+CREATE INDEX IF NOT EXISTS idx_summaries_idem ON summaries(idempotency_key);
 
 CREATE TABLE IF NOT EXISTS token_usage (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -20,6 +20,7 @@ export interface RequestOptions {
     requireAuth?: boolean; // default true
     timeoutMs?: number;    // default 30000
     retries?: number;      // default 1 retry on retryable errors
+    signal?: AbortSignal;
 }
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -49,6 +50,11 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
     const attempts = retries + 1;
     for (let attempt = 0; attempt < attempts; attempt++) {
         const controller = new AbortController();
+        const onExternalAbort = () => controller.abort();
+        if (opts.signal) {
+            if (opts.signal.aborted) controller.abort();
+            else opts.signal.addEventListener('abort', onExternalAbort);
+        }
         const timer = setTimeout(() => controller.abort(), timeoutMs);
         try {
             const res = await fetch(fullUrl, {
@@ -82,6 +88,7 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
             throw err;
         } finally {
             clearTimeout(timer);
+            if (opts.signal) opts.signal.removeEventListener('abort', onExternalAbort);
         }
     }
     throw lastError instanceof Error ? lastError : new Error('Request failed.');

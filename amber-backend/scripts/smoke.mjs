@@ -71,35 +71,73 @@ async function main() {
     return;
   }
 
+  const summarizeBody = {
+    entries: [
+      {
+        id: 'note-1',
+        type: 'note',
+        timestamp: Date.now(),
+        label: 'Observation',
+        text: 'The chassis flexed under load, so we added a temporary cross-brace.'
+      },
+      {
+        id: 'audio-1',
+        type: 'audio',
+        timestamp: Date.now() + 1000,
+        label: 'Voice Note',
+        transcript: 'The brace reduced wobble, but the front plate still needs a second mounting point.'
+      }
+    ],
+    templateId: 'smoke-template',
+    templateFields: [
+      { id: 'objective', label: 'Objective', type: 'text' },
+      { id: 'observations', label: 'Observations', type: 'multiline' },
+      { id: 'next', label: 'Next Steps', type: 'multiline' }
+    ],
+    idempotencyKey: `smoke-${clientSessionId}-v1`,
+  };
+
   const summary = await call(`/v1/sessions/${session.serverSessionId}/summarize`, {
     method: 'POST',
-    body: {
-      entries: [
-        {
-          id: 'note-1',
-          type: 'note',
-          timestamp: Date.now(),
-          label: 'Observation',
-          text: 'The chassis flexed under load, so we added a temporary cross-brace.'
-        },
-        {
-          id: 'audio-1',
-          type: 'audio',
-          timestamp: Date.now() + 1000,
-          label: 'Voice Note',
-          transcript: 'The brace reduced wobble, but the front plate still needs a second mounting point.'
-        }
-      ],
-      templateId: 'smoke-template',
-      templateFields: [
-        { id: 'objective', label: 'Objective', type: 'text' },
-        { id: 'observations', label: 'Observations', type: 'multiline' },
-        { id: 'next', label: 'Next Steps', type: 'multiline' }
-      ]
-    }
+    body: summarizeBody,
   });
-
   console.log(`summary ok: status=${summary.status}, sections=${summary.sections.length}, input=${summary.tokenUsage.input}, output=${summary.tokenUsage.output}`);
+
+  console.log('--- idempotency cache hit ---');
+  const repeat = await call(`/v1/sessions/${session.serverSessionId}/summarize`, {
+    method: 'POST',
+    body: summarizeBody,
+  });
+  if (repeat.cached !== true) {
+    throw new Error('second call with same idempotencyKey should have cached: true');
+  }
+  if (repeat.tokenUsage.input !== summary.tokenUsage.input) {
+    throw new Error('cached call must reuse stored token counts');
+  }
+  console.log('  ok: cached === true on repeat');
+
+  console.log('--- error row persistence ---');
+  const forceFailBody = { ...summarizeBody, idempotencyKey: `smoke-${clientSessionId}-fail` };
+  const forceFailRes = await fetch(`${baseUrl}/v1/sessions/${session.serverSessionId}/summarize`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+      'X-Amber-Force-Fail': '1',
+    },
+    body: JSON.stringify(forceFailBody),
+  });
+  if (forceFailRes.status !== 502 && forceFailRes.status !== 500 && forceFailRes.status !== 429) {
+    throw new Error(`expected 5xx/429 on forced fail, got ${forceFailRes.status}`);
+  }
+  const fetchedSummary = await call(`/v1/sessions/${session.serverSessionId}/summary`);
+  if (fetchedSummary.status !== 'error') {
+    throw new Error(`expected status=error after forced fail, got ${fetchedSummary.status}`);
+  }
+  if (!fetchedSummary.errorMessage) {
+    throw new Error('expected errorMessage to be present after forced fail');
+  }
+  console.log('  ok: forced failure persisted as status=error with errorMessage');
 }
 
 main().catch(error => {

@@ -10,7 +10,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
 import { Typography } from '../../src/components/Typography';
-import { requestSummary } from '../../src/api/summarize';
+import { enqueueSummary, hasGeneratableContent } from '../../src/api/summaryQueue';
 import { useAppTheme } from '../../src/styles/ThemeProvider';
 import {
     AudioEntry,
@@ -339,7 +339,10 @@ export default function SessionCaptureScreen() {
 
         void (async () => {
             const savedEntries = await getEntriesForSession(session.id);
-            await requestSummary({
+            if (!hasGeneratableContent(savedEntries)) {
+                return;
+            }
+            await enqueueSummary({
                 session,
                 entries: savedEntries,
                 template: defaultTemplates[0],

@@ -62,14 +62,28 @@ export interface Session {
   // Reserved for later phases (Phase 2+): ambientRecording
 }
 
+export type AiSummaryStatus =
+  | 'idle'
+  | 'registering'
+  | 'generating'
+  | 'persisting'
+  | 'final'
+  | 'error'
+  | 'cancelled'
+  | 'draft'
+  | 'pending';
+
 export interface AiSummary {
   sections: { title: string; lines: string[] }[];
   updatedAt: number;
-  status: 'draft' | 'final' | 'pending';
+  status: AiSummaryStatus;
   templateId?: string;
   inputTokens?: number;
   outputTokens?: number;
   errorMessage?: string;
+  errorCode?: string;
+  idempotencyKey?: string;
+  attemptStartedAt?: number;
 }
 
 export interface TemplateField {

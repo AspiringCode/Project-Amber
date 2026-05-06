@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import { AnthropicError, generateSummary } from '../anthropic';
 import { jsonError } from '../auth';
 import {
+    getFinalSummaryByIdempotencyKey,
     getSessionById,
     getSummaryRow,
     isFinalizeReq,
@@ -39,7 +40,7 @@ router.get('/sessions/:id/summary', async (c) => {
     const row = await getSummaryRow(c.env, id);
     if (!row) {
         const empty: SummaryRes = {
-            status: 'pending',
+            status: 'idle',
             updatedAt: 0,
             sections: [],
             tokenUsage: { input: 0, output: 0 },
@@ -53,6 +54,8 @@ router.get('/sessions/:id/summary', async (c) => {
         updatedAt: row.updated_at,
         sections,
         tokenUsage: { input: row.input_tokens, output: row.output_tokens },
+        errorCode: row.error_code ?? undefined,
+        errorMessage: row.error_message ?? undefined,
     };
     return c.json(res);
 });
@@ -67,6 +70,22 @@ router.post('/sessions/:id/summarize', async (c) => {
     try { body = await c.req.json(); } catch { return jsonError(c, 400, 'BAD_JSON', 'Invalid JSON body.'); }
     if (!isFinalizeReq(body)) return jsonError(c, 400, 'BAD_PAYLOAD', 'Missing required summarize fields.');
 
+    const idempotencyKey = body.idempotencyKey;
+
+    const cached = await getFinalSummaryByIdempotencyKey(c.env, id, idempotencyKey);
+    if (cached) {
+        let sections: { title: string; lines: string[] }[] = [];
+        try { sections = JSON.parse(cached.sections_json); } catch { /* ignore */ }
+        const cachedRes: SummaryRes = {
+            status: 'final',
+            updatedAt: cached.updated_at,
+            sections,
+            tokenUsage: { input: cached.input_tokens, output: cached.output_tokens },
+            cached: true,
+        };
+        return c.json(cachedRes);
+    }
+
     const config = await loadConfig(c.env);
     if (!config.features.aiSummariesEnabled) {
         return jsonError(c, 403, 'AI_DISABLED', 'AI summaries are disabled by backend config.');
@@ -75,8 +94,35 @@ router.post('/sessions/:id/summarize', async (c) => {
         return jsonError(c, 500, 'NO_API_KEY', 'ANTHROPIC_API_KEY is not configured.');
     }
 
-    // Mark pending early so the GET endpoint reflects in-flight work.
-    await upsertSummary(c.env, id, 'pending', [], 0, 0);
+    await upsertSummary(c.env, {
+        sessionId: id,
+        status: 'generating',
+        sections: [],
+        inputTokens: 0,
+        outputTokens: 0,
+        idempotencyKey,
+        errorCode: null,
+        errorMessage: null,
+    });
+
+    if (c.req.header('X-Amber-Force-Fail') === '1') {
+        const fakeErr = new AnthropicError('Forced failure for smoke test.', {
+            code: 'FORCED_FAIL',
+            status: 502,
+            retryable: false,
+        });
+        await upsertSummary(c.env, {
+            sessionId: id,
+            status: 'error',
+            sections: [],
+            inputTokens: 0,
+            outputTokens: 0,
+            idempotencyKey,
+            errorCode: fakeErr.code,
+            errorMessage: fakeErr.message,
+        });
+        return jsonError(c, 502, fakeErr.code, fakeErr.message, false);
+    }
 
     try {
         const { sections, inputTokens, outputTokens, model } = await generateSummary(
@@ -84,27 +130,43 @@ router.post('/sessions/:id/summarize', async (c) => {
             config,
             body,
         );
-        const row = await upsertSummary(c.env, id, 'final', sections, inputTokens, outputTokens);
+        const row = await upsertSummary(c.env, {
+            sessionId: id,
+            status: 'final',
+            sections,
+            inputTokens,
+            outputTokens,
+            idempotencyKey,
+            errorCode: null,
+            errorMessage: null,
+        });
         await recordTokenUsage(c.env, owner, model, inputTokens, outputTokens);
         await markSessionFinalized(c.env, id, Date.now());
         const res: SummaryRes = {
-            status: row.status,
+            status: 'final',
             updatedAt: row.updated_at,
             sections,
             tokenUsage: { input: row.input_tokens, output: row.output_tokens },
         };
         return c.json(res);
     } catch (e) {
-        // Roll the row back to pending=>nothing-useful so client sees the error
-        // but we keep token-accounting honest if any happened.
-        const tokens = e instanceof AnthropicError
-            ? { input: 0, output: 0 } // tokens already not recorded since we threw
-            : { input: 0, output: 0 };
-        await upsertSummary(c.env, id, 'pending', [], tokens.input, tokens.output);
-        if (e instanceof AnthropicError) {
-            return jsonError(c, (e.status >= 400 && e.status < 600 ? e.status : 502) as 400 | 401 | 429 | 500, e.code, e.message, e.retryable);
-        }
-        throw e;
+        const code = e instanceof AnthropicError ? e.code : 'INTERNAL';
+        const message = e instanceof Error ? e.message : 'Unknown error';
+        const httpStatus: 400 | 401 | 429 | 500 =
+            e instanceof AnthropicError && (e.status === 400 || e.status === 401 || e.status === 429)
+                ? e.status
+                : 500;
+        await upsertSummary(c.env, {
+            sessionId: id,
+            status: 'error',
+            sections: [],
+            inputTokens: 0,
+            outputTokens: 0,
+            idempotencyKey,
+            errorCode: code,
+            errorMessage: message,
+        });
+        return jsonError(c, httpStatus, code, message, e instanceof AnthropicError ? e.retryable : true);
     }
 });
 

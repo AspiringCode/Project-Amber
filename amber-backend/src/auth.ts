@@ -5,7 +5,7 @@ import type { AppVars, Env, TokenRecord } from './types';
 
 export type HonoCtx = Context<{ Bindings: Env; Variables: AppVars }>;
 
-export function jsonError(c: HonoCtx, status: 400 | 401 | 403 | 429 | 500, code: string, message: string, retryable = false) {
+export function jsonError(c: HonoCtx, status: 400 | 401 | 403 | 429 | 500 | 502, code: string, message: string, retryable = false) {
     return c.json({ error: { code, message, retryable } }, status);
 }
 

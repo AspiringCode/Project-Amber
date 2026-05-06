@@ -3,7 +3,16 @@
 // file in amber-backend/src/types.ts must stay in lockstep. When you change
 // one, change the other.
 
-export type SummaryStatus = 'draft' | 'final' | 'pending';
+export type SummaryStatus =
+    | 'idle'
+    | 'registering'
+    | 'generating'
+    | 'persisting'
+    | 'final'
+    | 'error'
+    | 'cancelled'
+    | 'draft'
+    | 'pending';
 
 export interface BackendConfig {
     models: { summary: string };
@@ -47,6 +56,7 @@ export interface FinalizeReq {
     startContext?: string;
     templateId: string;
     templateFields: { id: string; label: string; type: 'text' | 'multiline' }[];
+    idempotencyKey: string;
 }
 
 export interface SummaryRes {
@@ -54,6 +64,9 @@ export interface SummaryRes {
     updatedAt: number;
     sections: { title: string; lines: string[] }[];
     tokenUsage: { input: number; output: number };
+    errorCode?: string;
+    errorMessage?: string;
+    cached?: boolean;
 }
 
 // Uniform error envelope returned by the backend on 4xx/5xx
