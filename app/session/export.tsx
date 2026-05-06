@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
+import { AmbientSlicePlayer } from '../../src/components/AmbientSlicePlayer';
 import { SummaryProgress } from '../../src/components/SummaryProgress';
 import { Typography } from '../../src/components/Typography';
 import { cancelSummary, enqueueSummary, hasGeneratableContent, isSummaryInFlight } from '../../src/api/summaryQueue';
@@ -217,6 +218,34 @@ export default function ExportSummaryScreen() {
                         ))}
                     </View>
                 </Card>
+
+                {(() => {
+                    const sliceEntries = entries.filter(
+                        (entry): entry is AudioEntry & { ambientSegmentRef: { startMs: number; endMs: number } } =>
+                            entry.type === 'audio' && !!(entry as AudioEntry).ambientSegmentRef,
+                    );
+                    if (sliceEntries.length === 0 || !session.ambientRecording) return null;
+
+                    return (
+                        <Card style={styles.summaryCard}>
+                            <Typography variant="h3" style={{ marginBottom: spacing.sm }}>Audio notes</Typography>
+                            {sliceEntries.map(entry => (
+                                <View key={entry.id} style={{ marginBottom: spacing.sm }}>
+                                    <AmbientSlicePlayer
+                                        segments={session.ambientRecording!.segments}
+                                        startMs={entry.ambientSegmentRef.startMs}
+                                        endMs={entry.ambientSegmentRef.endMs}
+                                    />
+                                    {entry.transcript ? (
+                                        <Typography variant="caption" color={colors.textSecondary} style={{ marginTop: 4 }}>
+                                            {`"${entry.transcript}"`}
+                                        </Typography>
+                                    ) : null}
+                                </View>
+                            ))}
+                        </Card>
+                    );
+                })()}
 
                 {settings.aiEnabled ? (() => {
                     const status = activeAiSummary?.status ?? 'idle';

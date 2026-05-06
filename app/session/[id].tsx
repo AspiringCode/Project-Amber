@@ -8,6 +8,8 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
+import { AmbientSlicePlayer } from '../../src/components/AmbientSlicePlayer';
+import { FullTrackPlayer } from '../../src/components/FullTrackPlayer';
 import { Typography } from '../../src/components/Typography';
 import { useAppTheme } from '../../src/styles/ThemeProvider';
 import { AudioEntry, MediaEntry, NoteEntry, Session, SessionEntry, getEntriesForSession, getSessionById } from '../../src/store/storage';
@@ -27,6 +29,7 @@ export default function SessionDetailScreen() {
     const audioStatus = useAudioPlayerStatus(audioPlayer);
 
     const handlePlayAudio = (entry: AudioEntry) => {
+        if (!entry.uri) return;
         if (playingEntryId === entry.id) {
             if (audioStatus.playing) {
                 audioPlayer.pause();
@@ -101,6 +104,10 @@ export default function SessionDetailScreen() {
                     />
                 )}
 
+                {session.ambientRecording && session.ambientRecording.segments.length > 0 ? (
+                    <FullTrackPlayer segments={session.ambientRecording.segments} />
+                ) : null}
+
                 {entries.length === 0 ? (
                     <View style={styles.emptyState}>
                         <Typography variant="body1" color={colors.textSecondary}>This session has no recorded entries.</Typography>
@@ -154,20 +161,28 @@ export default function SessionDetailScreen() {
                                                 style={{ marginVertical: spacing.sm, fontStyle: 'italic' }}>Waiting...</Typography>
                                         )}
 
-                                        <TouchableOpacity onPress={() => handlePlayAudio(entry as AudioEntry)} activeOpacity={0.7} style={styles.waveformRow}>
-                                            {playingEntryId === entry.id && audioStatus.playing
-                                                ? <PauseCircle size={28} color={colors.primary} />
-                                                : <PlayCircle size={28} color={colors.primary} />
-                                            }
-                                            <View style={styles.waveformBars}>
-                                                {[...Array(30)].map((_, i) => (
-                                                    <View key={i} style={[styles.waveBar, {
-                                                        height: 6 + (i * 7 % 16),
-                                                        opacity: playingEntryId === entry.id && audioStatus.playing ? 0.75 : 0.3,
-                                                    }]} />
-                                                ))}
-                                            </View>
-                                        </TouchableOpacity>
+                                        {(entry as AudioEntry).ambientSegmentRef && session.ambientRecording ? (
+                                            <AmbientSlicePlayer
+                                                segments={session.ambientRecording.segments}
+                                                startMs={(entry as AudioEntry).ambientSegmentRef!.startMs}
+                                                endMs={(entry as AudioEntry).ambientSegmentRef!.endMs}
+                                            />
+                                        ) : (
+                                            <TouchableOpacity onPress={() => handlePlayAudio(entry as AudioEntry)} activeOpacity={0.7} style={styles.waveformRow}>
+                                                {playingEntryId === entry.id && audioStatus.playing
+                                                    ? <PauseCircle size={28} color={colors.primary} />
+                                                    : <PlayCircle size={28} color={colors.primary} />
+                                                }
+                                                <View style={styles.waveformBars}>
+                                                    {[...Array(30)].map((_, i) => (
+                                                        <View key={i} style={[styles.waveBar, {
+                                                            height: 6 + (i * 7 % 16),
+                                                            opacity: playingEntryId === entry.id && audioStatus.playing ? 0.75 : 0.3,
+                                                        }]} />
+                                                    ))}
+                                                </View>
+                                            </TouchableOpacity>
+                                        )}
                                     </Card>
                                 ))}
                             </View>

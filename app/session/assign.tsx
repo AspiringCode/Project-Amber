@@ -11,13 +11,14 @@ import { enqueueSummary, hasGeneratableContent } from '../../src/api/summaryQueu
 import { useAppTheme } from '../../src/styles/ThemeProvider';
 import {
     CaptureDraft,
-    clearCaptureDraft,
     defaultTemplates,
+    discardCaptureDraft,
     finalizeCaptureDraft,
     getCaptureDraft,
     getEntriesForSession,
     getProjects,
     Project,
+    saveAmbientRecording,
     saveProject,
     Session,
 } from '../../src/store/storage';
@@ -133,6 +134,9 @@ export default function AssignSessionScreen() {
             }
 
             const session = await finalizeCaptureDraft(draft, projectId);
+            if (draft.ambientRecording) {
+                await saveAmbientRecording(session.id, draft.ambientRecording);
+            }
             startBackgroundSummary(session);
             const fromPlusFlow = !draft.projectId;
             router.replace(`/session/${session.id}${fromPlusFlow ? '?fromPlusFlow=true' : ''}` as any);
@@ -151,7 +155,7 @@ export default function AssignSessionScreen() {
                 text: 'Discard',
                 style: 'destructive',
                 onPress: async () => {
-                    await clearCaptureDraft();
+                    await discardCaptureDraft();
                     router.replace('/(tabs)/projects' as any);
                 },
             },

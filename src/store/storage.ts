@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 
-import { AiSummary, AppSettings, CaptureDraft, MaterialReference, Project, Session, SessionEntry, Template, UserTemplate } from '../types';
+import { AiSummary, AmbientRecording, AppSettings, CaptureDraft, MaterialReference, Project, Session, SessionEntry, Template, UserTemplate } from '../types';
 export * from '../types';
 
 // Mock initial templates
@@ -74,7 +74,7 @@ function getEntryUris(entry: SessionEntry): string[] {
         uris.push(entry.thumbnailUri);
     }
 
-    return uris.filter((uri): uri is string => Boolean(uri) && uri.startsWith('file://'));
+    return uris.filter((uri): uri is string => typeof uri === 'string' && uri.startsWith('file://'));
 }
 
 async function deleteEntryFiles(entries: SessionEntry[]): Promise<void> {
@@ -106,6 +106,66 @@ async function deleteExportFiles(): Promise<void> {
         }
     } catch (error) {
         console.warn('Could not delete export files', error);
+    }
+}
+
+async function deleteAmbientDir(sessionId: string): Promise<void> {
+    if (!FileSystem.documentDirectory) {
+        return;
+    }
+
+    const dir = `${FileSystem.documentDirectory}ambient/${sessionId}`;
+
+    try {
+        const info = await FileSystem.getInfoAsync(dir);
+        if (info.exists) {
+            await FileSystem.deleteAsync(dir, { idempotent: true });
+        }
+    } catch (error) {
+        console.warn('Could not delete ambient dir', sessionId, error);
+    }
+}
+
+function dirFromFileUri(uri: string): string | null {
+    const index = uri.lastIndexOf('/');
+    if (index < 0) return null;
+    return uri.slice(0, index);
+}
+
+async function deleteAmbientRecordingFiles(recording?: AmbientRecording): Promise<void> {
+    if (!recording) return;
+
+    const dirs = [...new Set(recording.segments.map(segment => dirFromFileUri(segment.uri)).filter((dir): dir is string => !!dir))];
+    for (const dir of dirs) {
+        try {
+            const info = await FileSystem.getInfoAsync(dir);
+            if (info.exists) {
+                await FileSystem.deleteAsync(dir, { idempotent: true });
+            }
+        } catch (error) {
+            console.warn('Could not delete ambient recording dir', dir, error);
+        }
+    }
+}
+
+export const deleteAmbientRecording = async (recording?: AmbientRecording): Promise<void> => {
+    await deleteAmbientRecordingFiles(recording);
+};
+
+async function deleteAmbientRoot(): Promise<void> {
+    if (!FileSystem.documentDirectory) {
+        return;
+    }
+
+    const ambientDirectory = `${FileSystem.documentDirectory}ambient`;
+
+    try {
+        const info = await FileSystem.getInfoAsync(ambientDirectory);
+        if (info.exists) {
+            await FileSystem.deleteAsync(ambientDirectory, { idempotent: true });
+        }
+    } catch (error) {
+        console.warn('Could not delete ambient files', error);
     }
 }
 
@@ -144,6 +204,7 @@ export const deleteProject = async (projectId: string): Promise<void> => {
     const sessions = await getSessions();
     const entries = await getEntries();
     const entriesToDelete = entries.filter(e => e.projectId === projectId);
+    const sessionsToDelete = sessions.filter(s => s.projectId === projectId);
 
     const projects = await getProjects();
     const newProjects = projects.filter(p => p.id !== projectId);
@@ -156,6 +217,8 @@ export const deleteProject = async (projectId: string): Promise<void> => {
     await saveItems(KEYS.ENTRIES, newEntries);
 
     await deleteEntryFiles(entriesToDelete);
+    await Promise.all(sessionsToDelete.map(session => deleteAmbientRecordingFiles(session.ambientRecording)));
+    await Promise.all(sessionsToDelete.map(session => deleteAmbientDir(session.id)));
 };
 export const getProjectById = async (id: string): Promise<Project | undefined> => {
     const projects = await getProjects();
@@ -186,6 +249,7 @@ export const getSessionById = async (id: string): Promise<Session | undefined> =
 export const deleteSession = async (id: string): Promise<void> => {
     const sessions = await getSessions();
     const entries = await getEntries();
+    const session = sessions.find(s => s.id === id);
     const entriesToDelete = entries.filter(e => e.sessionId === id);
 
     const newSessions = sessions.filter(s => s.id !== id);
@@ -195,6 +259,8 @@ export const deleteSession = async (id: string): Promise<void> => {
     await saveItems(KEYS.ENTRIES, newEntries);
 
     await deleteEntryFiles(entriesToDelete);
+    await deleteAmbientRecordingFiles(session?.ambientRecording);
+    await deleteAmbientDir(id);
 };
 
 // Entries
@@ -223,6 +289,7 @@ export const deleteEntriesForSession = async (sessionId: string): Promise<void> 
 
 export const getSessionSizeMb = async (sessionId: string): Promise<number> => {
     const entries = await getEntriesForSession(sessionId);
+    const session = await getSessionById(sessionId);
     let totalBytes = 0;
     
     for (const entry of entries) {
@@ -235,6 +302,17 @@ export const getSessionSizeMb = async (sessionId: string): Promise<number> => {
             } catch (error) {
                 console.warn('Could not get size for entry', entry.id, error);
             }
+        }
+    }
+
+    for (const segment of session?.ambientRecording?.segments ?? []) {
+        try {
+            const info = await FileSystem.getInfoAsync(segment.uri);
+            if (info.exists && info.size) {
+                totalBytes += info.size;
+            }
+        } catch (error) {
+            console.warn('Could not get size for ambient segment', segment.id, error);
         }
     }
     
@@ -292,6 +370,16 @@ export const clearCaptureDraft = async (): Promise<void> => {
         await AsyncStorage.removeItem(KEYS.CAPTURE_DRAFT);
     } catch (error) {
         console.error('Error clearing capture draft', error);
+    }
+};
+
+export const discardCaptureDraft = async (): Promise<void> => {
+    try {
+        const draft = await getCaptureDraft();
+        await deleteAmbientRecordingFiles(draft?.ambientRecording);
+        await AsyncStorage.removeItem(KEYS.CAPTURE_DRAFT);
+    } catch (error) {
+        console.error('Error discarding capture draft', error);
     }
 };
 
@@ -419,6 +507,7 @@ export const clearStoredContent = async (): Promise<void> => {
 
     await deleteEntryFiles(entries);
     await deleteExportFiles();
+    await deleteAmbientRoot();
     await AsyncStorage.multiRemove([
         KEYS.PROJECTS,
         KEYS.SESSIONS,
@@ -514,4 +603,10 @@ export const saveAiSummary = async (sessionId: string, summary: AiSummary): Prom
     const session = await getSessionById(sessionId);
     if (!session) return;
     await saveSession({ ...session, aiSummary: summary });
+};
+
+export const saveAmbientRecording = async (sessionId: string, recording: AmbientRecording): Promise<void> => {
+    const session = await getSessionById(sessionId);
+    if (!session) return;
+    await saveSession({ ...session, ambientRecording: recording });
 };

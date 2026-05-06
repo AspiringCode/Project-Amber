@@ -11,6 +11,9 @@ import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
 import { Typography } from '../../src/components/Typography';
 import { enqueueSummary, hasGeneratableContent } from '../../src/api/summaryQueue';
+import { useAmbientRecorder } from '../../src/capture/useAmbientRecorder';
+import { AmbientSlicePlayer } from '../../src/components/AmbientSlicePlayer';
+import { AmbientStatusPill } from '../../src/components/AmbientStatusPill';
 import { useAppTheme } from '../../src/styles/ThemeProvider';
 import {
     AudioEntry,
@@ -21,6 +24,8 @@ import {
     getEntriesForSession,
     getProjectById,
     Project,
+    deleteAmbientRecording,
+    saveAmbientRecording,
     saveCaptureDraft,
     Session,
 } from '../../src/store/storage';
@@ -68,6 +73,7 @@ export default function SessionCaptureScreen() {
     // Audio recording (works in Expo Go)
     const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
     const recorderState = useAudioRecorderState(audioRecorder, 150);
+    const ambient = useAmbientRecorder(`draft-${draftCreatedAt}`);
     // Audio playback for timeline entries
     const [playingEntryId, setPlayingEntryId] = useState<string | null>(null);
     const audioPlayer = useAudioPlayer();
@@ -75,6 +81,7 @@ export default function SessionCaptureScreen() {
     const isRecording = recorderState.isRecording;
 
     const handlePlayAudio = (entry: Extract<DraftSessionEntry, { type: 'audio' }>) => {
+        if (!entry.uri) return;
         if (playingEntryId === entry.id) {
             if (audioStatus.playing) {
                 audioPlayer.pause();
@@ -97,6 +104,19 @@ export default function SessionCaptureScreen() {
     // Speech recognition transcript (only when native module is available)
     const transcriptRef = useRef('');
     const usingSpeechRef = useRef(false);
+    const markedStartRef = useRef<number | null>(null);
+
+    useEffect(() => {
+        if (ambient.status === 'recording') return;
+        if (markedStartRef.current != null) {
+            markedStartRef.current = null;
+            if (usingSpeechRef.current && SpeechModule) {
+                try { SpeechModule.stop(); } catch { /* ignore */ }
+                usingSpeechRef.current = false;
+            }
+            transcriptRef.current = '';
+        }
+    }, [ambient.status]);
 
     // Subscribe to speech recognition events when the native module is available
     useEffect(() => {
@@ -251,11 +271,69 @@ export default function SessionCaptureScreen() {
         await addEntry(entry);
     };
 
+    const finishAmbientSlice = async (): Promise<DraftSessionEntry | null> => {
+        if (markedStartRef.current == null) return null;
+
+        const startMs = markedStartRef.current;
+        markedStartRef.current = null;
+        const { endMs } = ambient.markEnd(startMs);
+
+        if (usingSpeechRef.current && SpeechModule) {
+            SpeechModule.stop();
+            usingSpeechRef.current = false;
+        }
+
+        const transcript = transcriptRef.current.trim();
+        const entry: DraftSessionEntry = {
+            id: `e-${Date.now()}`,
+            type: 'audio',
+            timestamp: Date.now(),
+            label: 'Voice Note',
+            transcript: transcript || undefined,
+            ambientSegmentRef: { startMs, endMs },
+        };
+        await addEntry(entry);
+        transcriptRef.current = '';
+        return entry;
+    };
+
+    const handleStopAmbient = async () => {
+        await finishAmbientSlice();
+        await ambient.stop();
+    };
+
     const handleToggleRecording = async () => {
+        if (ambient.status === 'recording') {
+            if (markedStartRef.current == null) {
+                transcriptRef.current = '';
+                if (SpeechModule) {
+                    try {
+                        const speechPerm = await SpeechModule.requestPermissionsAsync();
+                        if (speechPerm.granted) {
+                            SpeechModule.start({
+                                lang: 'en-US',
+                                interimResults: true,
+                                continuous: true,
+                                addsPunctuation: true,
+                            });
+                            usingSpeechRef.current = true;
+                        }
+                    } catch {
+                        // Speech unavailable; the ambient slice still records.
+                    }
+                }
+                markedStartRef.current = ambient.markStart();
+                return;
+            }
+
+            await finishAmbientSlice();
+            return;
+        }
+
         if (isRecording) {
             // Stop audio recorder
             try {
-                audioRecorder.stop();
+                await audioRecorder.stop();
                 // Stop speech recognition if it was running
                 if (usingSpeechRef.current && SpeechModule) {
                     SpeechModule.stop();
@@ -353,15 +431,29 @@ export default function SessionCaptureScreen() {
     };
 
     const handleFinishSession = async () => {
+        let ambientSnapshot = ambient.recording;
+        let entriesForDraft = entries;
+        if (ambient.status === 'recording' || ambient.status === 'interrupted') {
+            const closedSlice = await finishAmbientSlice();
+            if (closedSlice) {
+                entriesForDraft = [...entries, closedSlice];
+            }
+            ambientSnapshot = await ambient.stop();
+        }
+
         const draft: CaptureDraft = {
             title: draftTitle,
             createdAt: draftCreatedAt,
             projectId: project?.id,
-            entries,
+            entries: entriesForDraft,
+            ambientRecording: ambientSnapshot ?? undefined,
         };
 
         if (projectId) {
             const session = await finalizeCaptureDraft(draft, projectId);
+            if (ambientSnapshot) {
+                await saveAmbientRecording(session.id, ambientSnapshot);
+            }
             startBackgroundSummary(session);
             router.replace(`/session/${session.id}` as any);
             return;
@@ -371,10 +463,21 @@ export default function SessionCaptureScreen() {
         router.push('/session/assign' as any);
     };
 
+    const handleBack = async () => {
+        let ambientSnapshot = ambient.recording;
+        if (ambient.status === 'recording' || ambient.status === 'interrupted') {
+            ambientSnapshot = await ambient.stop();
+        }
+        await deleteAmbientRecording(ambientSnapshot ?? undefined);
+        router.back();
+    };
+
+    const isMarkingAmbientNote = ambient.status === 'recording' && markedStartRef.current != null;
+
     return (
         <SafeAreaView style={styles.safeArea}>
             <View style={styles.header}>
-                <Button variant="ghost" title="" icon={<ArrowLeft size={24} color={colors.text} />} onPress={() => router.back()} style={{ paddingHorizontal: 0 }} />
+                <Button variant="ghost" title="" icon={<ArrowLeft size={24} color={colors.text} />} onPress={() => void handleBack()} style={{ paddingHorizontal: 0 }} />
                 <View>
                     <Typography variant="h3">Documentation Session</Typography>
                     <Typography variant="caption" color={colors.textSecondary}>
@@ -386,6 +489,14 @@ export default function SessionCaptureScreen() {
             <ScrollView contentContainerStyle={styles.container}>
                 {/* Active Capture Area */}
                 {/* 2x2 Capture Area */}
+                <AmbientStatusPill
+                    status={ambient.status}
+                    elapsedMs={ambient.elapsedMs}
+                    onStart={() => void ambient.start()}
+                    onStop={() => void handleStopAmbient()}
+                    onResume={() => void ambient.resume()}
+                />
+
                 <View style={{ flexDirection: 'row', gap: spacing.md, flexWrap: 'wrap', marginBottom: spacing.md }}>
                     <TouchableOpacity style={styles.captureSquare} onPress={() => handleCaptureMedia('photo')} activeOpacity={0.8}>
                         <View style={styles.iconCircle}>
@@ -402,19 +513,21 @@ export default function SessionCaptureScreen() {
                     </TouchableOpacity>
 
                     <TouchableOpacity
-                        style={[styles.captureSquare, isRecording && styles.captureSquareRecording]}
+                        style={[styles.captureSquare, (isRecording || isMarkingAmbientNote) && styles.captureSquareRecording]}
                         onPress={handleToggleRecording}
                         activeOpacity={0.8}
                     >
-                        <View style={[styles.iconCircle, isRecording && styles.iconCircleRecording]}>
-                            <Mic size={28} color={isRecording ? colors.danger : colors.primary} />
+                        <View style={[styles.iconCircle, (isRecording || isMarkingAmbientNote) && styles.iconCircleRecording]}>
+                            <Mic size={28} color={isRecording || isMarkingAmbientNote ? colors.danger : colors.primary} />
                         </View>
-                        <Typography variant="body2" weight="600">{isRecording ? 'Stop Audio' : 'Audio Note'}</Typography>
-                        {isRecording ? (
+                        <Typography variant="body2" weight="600">
+                            {isMarkingAmbientNote ? 'Stop Note' : isRecording ? 'Stop Audio' : 'Audio Note'}
+                        </Typography>
+                        {isRecording || isMarkingAmbientNote ? (
                             <View style={styles.recordingBadge}>
                                 <View style={styles.recordingDot} />
                                 <Typography variant="caption" weight="600" color={colors.danger}>
-                                    {`Recording ${formatRecordingTime(recorderState.durationMillis)}`}
+                                    {isMarkingAmbientNote ? 'Marking ambient slice' : `Recording ${formatRecordingTime(recorderState.durationMillis)}`}
                                 </Typography>
                             </View>
                         ) : null}
@@ -471,25 +584,33 @@ export default function SessionCaptureScreen() {
                                     {(entry as AudioEntry).transcript}
                                         </Typography>
                                     ) : null}
-                                    <TouchableOpacity
-                                        onPress={() => handlePlayAudio(entry)}
-                                        style={styles.waveformRow}
-                                        activeOpacity={0.7}
-                                    >
-                                        {playingEntryId === entry.id && audioStatus.playing
-                                            ? <PauseCircle size={26} color={colors.primary} />
-                                            : <PlayCircle size={26} color={colors.primary} />
-                                        }
-                                        <View style={styles.waveformBars}>
-                                            {[...Array(24)].map((_, i) => (
-                                                <View key={i} style={[styles.bar, {
-                                                    height: 6 + (i * 3 % 14),
-                                                    backgroundColor: colors.primary,
-                                                    opacity: playingEntryId === entry.id && audioStatus.playing ? 0.8 : 0.35,
-                                                }]} />
-                                            ))}
-                                        </View>
-                                    </TouchableOpacity>
+                                    {(entry as AudioEntry).ambientSegmentRef && ambient.recording ? (
+                                        <AmbientSlicePlayer
+                                            segments={ambient.recording.segments}
+                                            startMs={(entry as AudioEntry).ambientSegmentRef!.startMs}
+                                            endMs={(entry as AudioEntry).ambientSegmentRef!.endMs}
+                                        />
+                                    ) : (
+                                        <TouchableOpacity
+                                            onPress={() => handlePlayAudio(entry)}
+                                            style={styles.waveformRow}
+                                            activeOpacity={0.7}
+                                        >
+                                            {playingEntryId === entry.id && audioStatus.playing
+                                                ? <PauseCircle size={26} color={colors.primary} />
+                                                : <PlayCircle size={26} color={colors.primary} />
+                                            }
+                                            <View style={styles.waveformBars}>
+                                                {[...Array(24)].map((_, i) => (
+                                                    <View key={i} style={[styles.bar, {
+                                                        height: 6 + (i * 3 % 14),
+                                                        backgroundColor: colors.primary,
+                                                        opacity: playingEntryId === entry.id && audioStatus.playing ? 0.8 : 0.35,
+                                                    }]} />
+                                                ))}
+                                            </View>
+                                        </TouchableOpacity>
+                                    )}
                                 </View>
                             </Card>
                         )}
@@ -534,7 +655,7 @@ export default function SessionCaptureScreen() {
                     </View>
                 ))}
 
-                {entries.length > 0 && (
+                {(entries.length > 0 || (ambient.recording?.segments.length ?? 0) > 0) && (
                     <Button
                         title="Finish Session"
                         variant="primary"

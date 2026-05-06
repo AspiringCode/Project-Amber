@@ -33,8 +33,9 @@ export interface MediaEntry extends BaseEntry {
 
 export interface AudioEntry extends BaseEntry {
   type: 'audio';
-  uri: string;
+  uri?: string; // present for legacy / ambient-OFF entries
   transcript?: string; // Mocked for MVP
+  ambientSegmentRef?: { startMs: number; endMs: number }; // present for ambient-ON slice entries
 }
 
 export interface NoteEntry extends BaseEntry {
@@ -49,6 +50,25 @@ export type DraftAudioEntry = Omit<AudioEntry, 'sessionId' | 'projectId'>;
 export type DraftNoteEntry = Omit<NoteEntry, 'sessionId' | 'projectId'>;
 export type DraftSessionEntry = DraftMediaEntry | DraftAudioEntry | DraftNoteEntry;
 
+export interface AudioSegment {
+  id: string; // 'seg-0', 'seg-1', ...
+  uri: string; // file:// path under documentDirectory/ambient/<sessionId>/
+  startedAt: number; // wall-clock ms when chunk recording started
+  startOffsetMs: number; // cumulative offset into the LOGICAL timeline
+  durationMs: number;
+  sequenceIndex: number;
+}
+
+export type AmbientStatus = 'idle' | 'recording' | 'stopped' | 'interrupted';
+
+export interface AmbientRecording {
+  startedAt: number;
+  totalDurationMs: number;
+  segments: AudioSegment[];
+  status: AmbientStatus;
+  interruptedAt?: number;
+}
+
 export interface Session {
   id: string;
   projectId: string;
@@ -59,7 +79,7 @@ export interface Session {
   startContext?: string;
   serverSessionId?: string;
   aiSummary?: AiSummary;
-  // Reserved for later phases (Phase 2+): ambientRecording
+  ambientRecording?: AmbientRecording;
 }
 
 export type AiSummaryStatus =
@@ -130,4 +150,5 @@ export interface CaptureDraft {
   createdAt: number;
   projectId?: string;
   entries: DraftSessionEntry[];
+  ambientRecording?: AmbientRecording;
 }
