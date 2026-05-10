@@ -29,9 +29,14 @@ export interface UseAmbientRecorder {
     markEnd: (startMs: number) => { startMs: number; endMs: number };
 }
 
-export function useAmbientRecorder(sessionId: string): UseAmbientRecorder {
+export interface UseAmbientRecorderOptions {
+    onMeter?: (sample: { timestampMs: number; db: number }) => void;
+}
+
+export function useAmbientRecorder(sessionId: string, options: UseAmbientRecorderOptions = {}): UseAmbientRecorder {
+    const { onMeter } = options;
     const recorder = useAudioRecorder(RecordingPresets.LOW_QUALITY);
-    useAudioRecorderState(recorder, 250);
+    const recorderState = useAudioRecorderState(recorder, 250);
 
     const [status, setStatus] = useState<AmbientStatus>('idle');
     const statusRef = useRef<AmbientStatus>('idle');
@@ -64,6 +69,13 @@ export function useAmbientRecorder(sessionId: string): UseAmbientRecorder {
         const open = chunkStartedAtRef.current ? Date.now() - chunkStartedAtRef.current : 0;
         return finalized + (statusRef.current === 'recording' ? open : 0);
     }, []);
+
+    useEffect(() => {
+        if (status !== 'recording' || !onMeter) return;
+        const metering = (recorderState as { metering?: number }).metering;
+        if (typeof metering !== 'number' || !Number.isFinite(metering)) return;
+        onMeter({ timestampMs: getElapsedMs(), db: metering });
+    }, [getElapsedMs, onMeter, recorderState, status]);
 
     const elapsedMs = useMemo(() => {
         void tickElapsed;

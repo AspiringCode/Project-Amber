@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 
-import { AiSummary, AmbientRecording, AppSettings, CaptureDraft, MaterialReference, Project, Session, SessionEntry, Template, UserTemplate } from '../types';
+import { AiSummary, AmbientRecording, AppSettings, CandidateMoment, CaptureDraft, MaterialReference, Project, Session, SessionEntry, Template, UserTemplate } from '../types';
 export * from '../types';
 
 // Mock initial templates
@@ -389,6 +389,8 @@ export const finalizeCaptureDraft = async (draft: CaptureDraft, projectId: strin
         projectId,
         title: draft.title,
         createdAt: draft.createdAt,
+        ambientRecording: draft.ambientRecording,
+        candidateMoments: draft.candidateMoments,
     };
 
     await saveSession(session);
@@ -603,6 +605,36 @@ export const saveAiSummary = async (sessionId: string, summary: AiSummary): Prom
     const session = await getSessionById(sessionId);
     if (!session) return;
     await saveSession({ ...session, aiSummary: summary });
+};
+
+export const saveCandidateMoments = async (sessionId: string, moments: CandidateMoment[]): Promise<void> => {
+    const session = await getSessionById(sessionId);
+    if (!session) return;
+
+    const byId = new Map<string, CandidateMoment>();
+    for (const moment of session.candidateMoments ?? []) byId.set(moment.id, moment);
+    for (const moment of moments) byId.set(moment.id, { ...byId.get(moment.id), ...moment });
+
+    await saveSession({
+        ...session,
+        candidateMoments: Array.from(byId.values()).sort((a, b) => a.detectedAt - b.detectedAt),
+    });
+};
+
+export const denormalizeScoresToEntries = async (sessionId: string, scores: { id: string; score: number; oneLiner: string }[]): Promise<void> => {
+    if (scores.length === 0) return;
+    const session = await getSessionById(sessionId);
+    if (!session?.candidateMoments?.length) return;
+
+    const byId = new Map(scores.map(score => [score.id, score]));
+    const updated = session.candidateMoments.map(moment => {
+        const score = byId.get(moment.id);
+        return score
+            ? { ...moment, score: score.score, oneLiner: score.oneLiner, scoredAt: Date.now() }
+            : moment;
+    });
+
+    await saveSession({ ...session, candidateMoments: updated });
 };
 
 export const saveAmbientRecording = async (sessionId: string, recording: AmbientRecording): Promise<void> => {

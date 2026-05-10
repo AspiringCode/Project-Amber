@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 
-import { AnthropicError, generateSummary, isAllStubs } from '../anthropic';
+import { AnthropicError, generateSummary, isAllStubs, scoreMoments } from '../anthropic';
 import { jsonError } from '../auth';
 import {
     getFinalSummaryByIdempotencyKey,
@@ -25,6 +25,7 @@ async function loadConfig(env: Env): Promise<BackendConfig> {
             models: { ...fallbackConfig.models, ...(parsed.models ?? {}) },
             features: { ...fallbackConfig.features, ...(parsed.features ?? {}) },
             limits: { ...fallbackConfig.limits, ...(parsed.limits ?? {}) },
+            triggers: { ...fallbackConfig.triggers, ...(parsed.triggers ?? {}) },
             prompts: { version: parsed.prompts?.version ?? env.PROMPTS_VERSION },
         };
     } catch {
@@ -125,10 +126,34 @@ router.post('/sessions/:id/summarize', async (c) => {
     }
 
     try {
-        const { sections, inputTokens, outputTokens, model } = await generateSummary(
+        const incoming = body.scoredMoments ?? [];
+        const unscored = incoming
+            .filter(moment => typeof moment.score !== 'number')
+            .slice(0, config.limits.maxMomentsForSummary);
+        let scoringInputTokens = 0;
+        let scoringOutputTokens = 0;
+        let scoringModel = config.models.scoring;
+        let scoredAll = incoming;
+
+        if (unscored.length > 0 && config.features.preScoreMoments) {
+            const scoreResult = await scoreMoments(c.env.ANTHROPIC_API_KEY, config, unscored);
+            scoringInputTokens = scoreResult.inputTokens;
+            scoringOutputTokens = scoreResult.outputTokens;
+            scoringModel = scoreResult.model;
+            const scoresById = new Map(scoreResult.scores.map(score => [score.id, score]));
+            scoredAll = incoming.map(moment => {
+                const scored = scoresById.get(moment.id);
+                return scored
+                    ? { ...moment, score: scored.score, oneLiner: scored.oneLiner, scoredAt: Date.now() }
+                    : moment;
+            });
+        }
+
+        const reqWithMoments = { ...body, scoredMoments: scoredAll };
+        const { sections, highlights, inputTokens, outputTokens, model } = await generateSummary(
             c.env.ANTHROPIC_API_KEY,
             config,
-            body,
+            reqWithMoments,
         );
         // If every section came back as the stub line, the run was unhelpful.
         // Persist the result so the user sees it once, but DO NOT bind the
@@ -139,13 +164,16 @@ router.post('/sessions/:id/summarize', async (c) => {
             sessionId: id,
             status: 'final',
             sections,
-            inputTokens,
-            outputTokens,
+            inputTokens: inputTokens + scoringInputTokens,
+            outputTokens: outputTokens + scoringOutputTokens,
             idempotencyKey: stubsOnly ? null : idempotencyKey,
             errorCode: null,
             errorMessage: null,
         });
         await recordTokenUsage(c.env, owner, model, inputTokens, outputTokens);
+        if (scoringInputTokens || scoringOutputTokens) {
+            await recordTokenUsage(c.env, owner, scoringModel, scoringInputTokens, scoringOutputTokens);
+        }
         if (!stubsOnly) {
             await markSessionFinalized(c.env, id, Date.now());
         }
@@ -154,6 +182,7 @@ router.post('/sessions/:id/summarize', async (c) => {
             updatedAt: row.updated_at,
             sections,
             tokenUsage: { input: row.input_tokens, output: row.output_tokens },
+            highlights,
         };
         return c.json(res);
     } catch (e) {

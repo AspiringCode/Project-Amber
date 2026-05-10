@@ -4,6 +4,7 @@ import { cors } from 'hono/cors';
 import { bearerAuth, jsonError } from './auth';
 import healthRouter from './routes/health';
 import configRouter from './routes/config';
+import momentsRouter from './routes/moments';
 import sessionsRouter from './routes/sessions';
 import summariesRouter from './routes/summaries';
 import type { AppVars, Env } from './types';
@@ -28,6 +29,7 @@ app.use('/v1/*', async (c, next) => {
 });
 app.route('/v1', configRouter);
 app.route('/v1', sessionsRouter);
+app.route('/v1', momentsRouter);
 app.route('/v1', summariesRouter);
 
 app.notFound((c) => jsonError(c, 400, 'NOT_FOUND', `No route for ${c.req.method} ${c.req.path}`));

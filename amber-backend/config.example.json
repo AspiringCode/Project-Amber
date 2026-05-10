@@ -1,15 +1,34 @@
 {
   "models": {
-    "summary": "claude-sonnet-4-6"
+    "summary": "claude-sonnet-4-6",
+    "scoring": "claude-haiku-4-5"
   },
   "features": {
-    "aiSummariesEnabled": true
+    "aiSummariesEnabled": true,
+    "preScoreMoments": true,
+    "continuousTranscription": true
   },
   "limits": {
     "maxTokensSummary": 1200,
-    "rateLimitPerTokenPerHour": 60
+    "rateLimitPerTokenPerHour": 60,
+    "maxMomentsPerScoreCall": 30,
+    "minMomentsForBatch": 3,
+    "preScoreIntervalMs": 60000,
+    "maxMomentsForSummary": 8
+  },
+  "triggers": {
+    "keywords": [
+      "important",
+      "key",
+      "decision",
+      "broken",
+      "result",
+      "problem",
+      "remember",
+      "the main thing"
+    ]
   },
   "prompts": {
-    "version": "p1"
+    "version": "p2"
   }
 }

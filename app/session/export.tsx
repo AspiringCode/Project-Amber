@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
 import { AmbientSlicePlayer } from '../../src/components/AmbientSlicePlayer';
+import { HighlightsCard } from '../../src/components/HighlightsCard';
 import { SummaryProgress } from '../../src/components/SummaryProgress';
 import { Typography } from '../../src/components/Typography';
 import { cancelSummary, enqueueSummary, hasGeneratableContent, isSummaryInFlight } from '../../src/api/summaryQueue';
@@ -308,6 +309,10 @@ export default function ExportSummaryScreen() {
                         </Card>
                     );
                 })() : null}
+
+                {settings.aiEnabled && activeAiSummary?.highlights && activeAiSummary.highlights.length > 0 ? (
+                    <HighlightsCard highlights={activeAiSummary.highlights} />
+                ) : null}
 
                 {sections.map(section => (
                     <Card key={section.title} style={styles.summaryCard}>

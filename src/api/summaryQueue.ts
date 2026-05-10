@@ -2,6 +2,7 @@ import { getSessionById, saveAiSummary } from '../store/storage';
 import type { AiSummary, Session, SessionEntry, Template } from '../types';
 
 import { ApiError, request } from './client';
+import { flushPreScore } from './momentScoringQueue';
 import { registerSession } from './sessions';
 import type { FinalizeEntry, FinalizeReq, SummaryRes } from './types';
 
@@ -183,6 +184,7 @@ export async function enqueueSummary(args: RequestSummaryArgs): Promise<AiSummar
         });
 
         const serverId = await registerSession(args.session, args.template);
+        try { await flushPreScore(args.session.id); } catch { /* best-effort pre-score before final summary */ }
 
         await saveAiSummary(args.session.id, {
             sections: previousSections,
@@ -193,12 +195,15 @@ export async function enqueueSummary(args: RequestSummaryArgs): Promise<AiSummar
             attemptStartedAt: startedAt,
         });
 
+        const fresh = await getSessionById(args.session.id);
+        const scored = (fresh?.candidateMoments ?? []).filter(moment => typeof moment.score === 'number');
         const body: FinalizeReq = {
             entries: args.entries.map(toFinalizeEntry),
             startContext: args.session.startContext,
             templateId: args.template.id,
             templateFields: args.template.fields,
             idempotencyKey,
+            scoredMoments: scored.length > 0 ? scored : fresh?.candidateMoments,
         };
 
         let response: SummaryRes;
@@ -236,6 +241,7 @@ export async function enqueueSummary(args: RequestSummaryArgs): Promise<AiSummar
             attemptStartedAt: startedAt,
             inputTokens: response.tokenUsage.input,
             outputTokens: response.tokenUsage.output,
+            highlights: response.highlights,
         });
 
         const summary: AiSummary = {
@@ -248,6 +254,7 @@ export async function enqueueSummary(args: RequestSummaryArgs): Promise<AiSummar
             outputTokens: response.tokenUsage.output,
             errorCode: response.errorCode,
             errorMessage: response.errorMessage,
+            highlights: response.highlights,
         };
         await saveAiSummary(args.session.id, summary);
         return summary;

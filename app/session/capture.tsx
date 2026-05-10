@@ -3,7 +3,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as VideoThumbnails from 'expo-video-thumbnails';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, Camera, Mic, PauseCircle, PlayCircle, Type, Video } from 'lucide-react-native';
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useCallback, useEffect, useState, useRef } from 'react';
 import { Alert, Image, ScrollView, StyleSheet, TextInput, View, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -11,12 +11,18 @@ import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
 import { Typography } from '../../src/components/Typography';
 import { enqueueSummary, hasGeneratableContent } from '../../src/api/summaryQueue';
+import { flushPreScore, schedulePreScore, stopPreScore } from '../../src/api/momentScoringQueue';
+import { fetchBackendConfig } from '../../src/api/health';
+import { createKeywordSpotter, KeywordSpotter } from '../../src/capture/keywordSpotter';
+import { createEntryMoment, createKeywordMoment, createVadMoment, mergeOverlap } from '../../src/capture/momentBus';
 import { useAmbientRecorder } from '../../src/capture/useAmbientRecorder';
+import { createVadDetector } from '../../src/capture/vadDetector';
 import { AmbientSlicePlayer } from '../../src/components/AmbientSlicePlayer';
 import { AmbientStatusPill } from '../../src/components/AmbientStatusPill';
 import { useAppTheme } from '../../src/styles/ThemeProvider';
 import {
     AudioEntry,
+    CandidateMoment,
     CaptureDraft,
     DraftSessionEntry,
     defaultTemplates,
@@ -28,6 +34,7 @@ import {
     saveAmbientRecording,
     saveCaptureDraft,
     Session,
+    SessionEntry,
 } from '../../src/store/storage';
 import { radius, spacing } from '../../src/styles/theme';
 
@@ -65,15 +72,35 @@ export default function SessionCaptureScreen() {
     const [entries, setEntries] = useState<DraftSessionEntry[]>([]);
     const [draftCreatedAt] = useState(() => Date.now());
     const [draftTitle] = useState(() => `Session ${new Date().toLocaleDateString()}`);
+    const draftSessionId = `draft-${draftCreatedAt}`;
+    const candidateMomentsRef = useRef<CandidateMoment[]>([]);
+    const keywordSpotterRef = useRef<KeywordSpotter | null>(null);
+    const vadDetectorRef = useRef(createVadDetector());
+    const latestMeterDbRef = useRef<number | undefined>(undefined);
 
     // Note State
     const [isAddingNote, setIsAddingNote] = useState(false);
     const [noteText, setNoteText] = useState('');
+    const [speechCycle, setSpeechCycle] = useState(0);
+    const [continuousSttEnabled, setContinuousSttEnabled] = useState(false);
 
     // Audio recording (works in Expo Go)
     const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
     const recorderState = useAudioRecorderState(audioRecorder, 150);
-    const ambient = useAmbientRecorder(`draft-${draftCreatedAt}`);
+    const recordCandidate = useCallback((moment: CandidateMoment) => {
+        candidateMomentsRef.current = mergeOverlap(candidateMomentsRef.current, [moment]);
+        if (settings.aiEnabled) {
+            schedulePreScore(draftSessionId);
+        }
+    }, [draftSessionId, settings.aiEnabled]);
+    const handleAmbientMeter = useCallback((sample: { timestampMs: number; db: number }) => {
+        if (!settings.aiEnabled) return;
+        latestMeterDbRef.current = sample.db;
+        vadDetectorRef.current.feed(sample.timestampMs, sample.db, burst => {
+            recordCandidate(createVadMoment(burst, Date.now(), latestMeterDbRef.current));
+        });
+    }, [recordCandidate, settings.aiEnabled]);
+    const ambient = useAmbientRecorder(draftSessionId, { onMeter: handleAmbientMeter });
     // Audio playback for timeline entries
     const [playingEntryId, setPlayingEntryId] = useState<string | null>(null);
     const audioPlayer = useAudioPlayer();
@@ -101,10 +128,75 @@ export default function SessionCaptureScreen() {
         }
     }, [audioStatus.didJustFinish]);
 
+    useEffect(() => {
+        if (!settings.aiEnabled) {
+            keywordSpotterRef.current = null;
+            setContinuousSttEnabled(false);
+            vadDetectorRef.current.reset();
+            stopPreScore(draftSessionId);
+            return;
+        }
+
+        let cancelled = false;
+        void fetchBackendConfig()
+            .then(config => {
+                if (cancelled) return;
+                keywordSpotterRef.current = createKeywordSpotter(config.triggers.keywords);
+                setContinuousSttEnabled(config.features.continuousTranscription);
+            })
+            .catch(() => {
+                if (!cancelled) {
+                    keywordSpotterRef.current = createKeywordSpotter([
+                        'important',
+                        'key',
+                        'decision',
+                        'broken',
+                        'result',
+                        'problem',
+                        'remember',
+                        'the main thing',
+                    ]);
+                    setContinuousSttEnabled(true);
+                }
+            });
+
+        return () => {
+            cancelled = true;
+            stopPreScore(draftSessionId);
+        };
+    }, [draftSessionId, settings.aiEnabled]);
+
     // Speech recognition transcript (only when native module is available)
     const transcriptRef = useRef('');
     const usingSpeechRef = useRef(false);
     const markedStartRef = useRef<number | null>(null);
+
+    useEffect(() => {
+        if (!settings.aiEnabled || !continuousSttEnabled || !SpeechModule || ambient.status !== 'recording') return;
+        if (usingSpeechRef.current) return;
+
+        let cancelled = false;
+        void (async () => {
+            try {
+                const speechPerm = await SpeechModule.requestPermissionsAsync();
+                if (!cancelled && speechPerm.granted && !usingSpeechRef.current) {
+                    SpeechModule.start({
+                        lang: 'en-US',
+                        interimResults: true,
+                        continuous: true,
+                        addsPunctuation: true,
+                    });
+                    usingSpeechRef.current = true;
+                }
+            } catch {
+                // Continuous STT is optional; ambient recording should continue.
+            }
+        })();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [ambient.status, continuousSttEnabled, settings.aiEnabled, speechCycle]);
 
     useEffect(() => {
         if (ambient.status === 'recording') return;
@@ -128,6 +220,11 @@ export default function SessionCaptureScreen() {
                 transcriptRef.current = transcriptRef.current
                     ? `${transcriptRef.current} ${text}`
                     : text;
+                if (settings.aiEnabled && text.trim()) {
+                    keywordSpotterRef.current?.feed(text, Date.now(), hit => {
+                        recordCandidate(createKeywordMoment(hit));
+                    });
+                }
             }
         });
 
@@ -140,7 +237,7 @@ export default function SessionCaptureScreen() {
             resultSub.remove?.();
             errorSub.remove?.();
         };
-    }, []);
+    }, [recordCandidate, settings.aiEnabled]);
 
     useEffect(() => {
         async function init() {
@@ -159,6 +256,9 @@ export default function SessionCaptureScreen() {
 
     const addEntry = async (entry: DraftSessionEntry) => {
         setEntries(prev => [...prev, entry]);
+        if (settings.aiEnabled) {
+            recordCandidate(createEntryMoment(entry as SessionEntry));
+        }
     };
 
     const handleVideoFrameSave = async (asset: ImagePicker.ImagePickerAsset) => {
@@ -281,6 +381,7 @@ export default function SessionCaptureScreen() {
         if (usingSpeechRef.current && SpeechModule) {
             SpeechModule.stop();
             usingSpeechRef.current = false;
+            setSpeechCycle(value => value + 1);
         }
 
         const transcript = transcriptRef.current.trim();
@@ -447,6 +548,7 @@ export default function SessionCaptureScreen() {
             projectId: project?.id,
             entries: entriesForDraft,
             ambientRecording: ambientSnapshot ?? undefined,
+            candidateMoments: candidateMomentsRef.current,
         };
 
         if (projectId) {
@@ -454,6 +556,9 @@ export default function SessionCaptureScreen() {
             if (ambientSnapshot) {
                 await saveAmbientRecording(session.id, ambientSnapshot);
             }
+            await flushPreScore(session.id).catch(error => {
+                console.warn('Pre-score flush failed', error);
+            });
             startBackgroundSummary(session);
             router.replace(`/session/${session.id}` as any);
             return;

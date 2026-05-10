@@ -1,10 +1,18 @@
 import Anthropic from '@anthropic-ai/sdk';
 
 import finalSummaryPrompt from '../prompts/final-summary.md';
-import type { BackendConfig, FinalizeReq } from './types';
+import scoreMomentsPrompt from '../prompts/score-moments.md';
+import type { BackendConfig, CandidateMoment, FinalizeReq, ScoreMomentsRes } from './types';
 
 export interface SummaryResult {
     sections: { title: string; lines: string[] }[];
+    highlights: { title: string; lines: string[] }[];
+    inputTokens: number;
+    outputTokens: number;
+    model: string;
+}
+
+export interface ScoreMomentsResult extends ScoreMomentsRes {
     inputTokens: number;
     outputTokens: number;
     model: string;
@@ -41,6 +49,41 @@ const SUMMARY_TOOL = {
                     },
                 },
             },
+            highlights: {
+                type: 'array',
+                description: 'Optional list of important moments worth surfacing above the normal template sections.',
+                items: {
+                    type: 'object',
+                    required: ['title', 'lines'],
+                    properties: {
+                        title: { type: 'string' },
+                        lines: { type: 'array', items: { type: 'string' } },
+                    },
+                },
+            },
+        },
+    },
+} as const;
+
+const SCORE_TOOL = {
+    name: 'score_moments',
+    description: 'Score candidate engineering moments for importance and provide one concise reason per moment.',
+    input_schema: {
+        type: 'object',
+        required: ['scores'],
+        properties: {
+            scores: {
+                type: 'array',
+                items: {
+                    type: 'object',
+                    required: ['id', 'score', 'oneLiner'],
+                    properties: {
+                        id: { type: 'string' },
+                        score: { type: 'number', minimum: 0, maximum: 1 },
+                        oneLiner: { type: 'string' },
+                    },
+                },
+            },
         },
     },
 } as const;
@@ -63,6 +106,24 @@ function formatEntries(entries: FinalizeReq['entries']): string {
     }).join('\n');
 }
 
+function formatMoments(moments?: CandidateMoment[], maxMoments = 8): string {
+    const scored = (moments ?? [])
+        .filter(moment => typeof moment.score === 'number')
+        .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+        .slice(0, maxMoments);
+
+    if (scored.length === 0) return '(no scored moments)';
+
+    return scored.map(moment => {
+        const label = moment.kind.replace('_', ' ');
+        const score = (moment.score ?? 0).toFixed(2);
+        const time = new Date(moment.detectedAt).toISOString();
+        const keywords = moment.keywordsHit?.length ? ` keywords=${moment.keywordsHit.join(', ')}` : '';
+        const text = moment.oneLiner || moment.text || `Moment from ${label}`;
+        return `- ${moment.id} [${label}] score=${score} at ${time}${keywords}: ${text}`;
+    }).join('\n');
+}
+
 function buildUserMessage(req: FinalizeReq, missingLabels?: string[]): string {
     const lines: string[] = [];
     if (req.startContext) {
@@ -76,6 +137,10 @@ function buildUserMessage(req: FinalizeReq, missingLabels?: string[]): string {
     lines.push('');
     lines.push('Entries (chronological):');
     lines.push(formatEntries(req.entries));
+    lines.push('');
+    lines.push('Scored candidate moments for Highlights:');
+    lines.push(formatMoments(req.scoredMoments));
+    lines.push('Use these candidate moments only when they are supported by entries/transcripts. Omit highlights when nothing important is supported.');
     if (missingLabels && missingLabels.length > 0) {
         lines.push('');
         lines.push(`Your previous response did not include sections for: ${missingLabels.map(l => `"${l}"`).join(', ')}. Include them now.`);
@@ -83,7 +148,10 @@ function buildUserMessage(req: FinalizeReq, missingLabels?: string[]): string {
     return lines.join('\n');
 }
 
-interface ParsedSummary { sections: { title: string; lines: string[] }[] }
+interface ParsedSummary {
+    sections: { title: string; lines: string[] }[];
+    highlights?: { title: string; lines: string[] }[];
+}
 function parseToolInput(input: unknown): ParsedSummary | null {
     if (!input || typeof input !== 'object') return null;
     const sections = (input as { sections?: unknown }).sections;
@@ -97,7 +165,25 @@ function parseToolInput(input: unknown): ParsedSummary | null {
         if (!Array.isArray(lines) || !lines.every(l => typeof l === 'string')) return null;
         out.push({ title, lines: lines as string[] });
     }
-    return { sections: out };
+
+    let highlights: { title: string; lines: string[] }[] | undefined;
+    const highlightsRaw = (input as { highlights?: unknown }).highlights;
+    if (Array.isArray(highlightsRaw)) {
+        highlights = [];
+        for (const h of highlightsRaw) {
+            if (!h || typeof h !== 'object') continue;
+            const title = (h as { title?: unknown }).title;
+            const lines = (h as { lines?: unknown }).lines;
+            if (typeof title !== 'string') continue;
+            if (!Array.isArray(lines) || !lines.every(l => typeof l === 'string')) continue;
+            highlights.push({
+                title: title.trim(),
+                lines: (lines as string[]).map(line => line.trim()).filter(Boolean).slice(0, 5),
+            });
+        }
+    }
+
+    return { sections: out, highlights };
 }
 
 export const STUB_LINE = 'No matching observations captured.';
@@ -206,7 +292,10 @@ export async function generateSummary(
         const missing = expectedLabels.filter(l => !got.has(normalizeKey(l)));
         if (missing.length === 0 || attempt === 1) {
             const cleaned = normalizeSummarySections(parsed.sections, expectedLabels);
-            return { sections: cleaned, inputTokens: totalInput, outputTokens: totalOutput, model };
+            const highlights = (parsed.highlights ?? [])
+                .filter(highlight => highlight.title && highlight.lines.length > 0)
+                .slice(0, 5);
+            return { sections: cleaned, highlights, inputTokens: totalInput, outputTokens: totalOutput, model };
         }
 
         // Retry with a list of missing labels appended.
@@ -218,4 +307,97 @@ export async function generateSummary(
         status: 500,
         retryable: false,
     });
+}
+
+function buildScoreMessage(moments: CandidateMoment[]): string {
+    const payload = moments.map(moment => ({
+        id: moment.id,
+        kind: moment.kind,
+        detectedAt: moment.detectedAt,
+        text: moment.text,
+        keywordsHit: moment.keywordsHit,
+        loudnessDb: moment.loudnessDb,
+        startMs: moment.startMs,
+        endMs: moment.endMs,
+    }));
+
+    return [
+        'Score each candidate moment from 0.0 to 1.0 for engineering-documentation importance.',
+        'Higher scores mean the moment captures a decision, result, problem, important observation, or next step.',
+        'Return one score for every input id.',
+        '',
+        JSON.stringify(payload),
+    ].join('\n');
+}
+
+function parseScoreInput(input: unknown): ScoreMomentsRes | null {
+    if (!input || typeof input !== 'object') return null;
+    const scoresRaw = (input as { scores?: unknown }).scores;
+    if (!Array.isArray(scoresRaw)) return null;
+
+    const scores: ScoreMomentsRes['scores'] = [];
+    for (const item of scoresRaw) {
+        if (!item || typeof item !== 'object') continue;
+        const id = (item as { id?: unknown }).id;
+        const score = (item as { score?: unknown }).score;
+        const oneLiner = (item as { oneLiner?: unknown }).oneLiner;
+        if (typeof id !== 'string' || typeof score !== 'number' || typeof oneLiner !== 'string') continue;
+        scores.push({
+            id,
+            score: Math.max(0, Math.min(1, score)),
+            oneLiner: oneLiner.trim().slice(0, 180),
+        });
+    }
+
+    return { scores };
+}
+
+export async function scoreMoments(
+    apiKey: string,
+    config: BackendConfig,
+    moments: CandidateMoment[],
+): Promise<ScoreMomentsResult> {
+    const limited = moments.slice(0, config.limits.maxMomentsPerScoreCall);
+    if (limited.length === 0) {
+        return { scores: [], inputTokens: 0, outputTokens: 0, model: config.models.scoring };
+    }
+
+    const client = new Anthropic({ apiKey });
+    const model = config.models.scoring;
+
+    try {
+        const res = await client.messages.create({
+            model,
+            max_tokens: 1200,
+            system: scoreMomentsPrompt,
+            tools: [SCORE_TOOL],
+            tool_choice: { type: 'tool', name: SCORE_TOOL.name },
+            messages: [{ role: 'user', content: buildScoreMessage(limited) }],
+        });
+        const block = res.content.find(contentBlock => contentBlock.type === 'tool_use');
+        const parsed = block && block.type === 'tool_use' ? parseScoreInput(block.input) : null;
+        if (!parsed) {
+            throw new AnthropicError('Model returned no valid score_moments tool call.', {
+                code: 'BAD_TOOL_OUTPUT',
+                status: 502,
+                retryable: false,
+            });
+        }
+
+        const inputIds = new Set(limited.map(moment => moment.id));
+        return {
+            scores: parsed.scores.filter(score => inputIds.has(score.id)),
+            inputTokens: res.usage?.input_tokens ?? 0,
+            outputTokens: res.usage?.output_tokens ?? 0,
+            model,
+        };
+    } catch (e) {
+        if (e instanceof AnthropicError) throw e;
+        const status = (e as { status?: number }).status ?? 0;
+        const retryable = status === 429 || status === 529 || status >= 500;
+        throw new AnthropicError(
+            (e as Error).message ?? 'Anthropic scoring call failed',
+            { code: 'ANTHROPIC_FAIL', status, retryable },
+        );
+    }
 }
