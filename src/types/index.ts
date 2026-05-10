@@ -69,6 +69,23 @@ export interface AmbientRecording {
   interruptedAt?: number;
 }
 
+export type MomentKind = 'entry' | 'vad_peak' | 'keyword_hit';
+
+export interface CandidateMoment {
+  id: string;
+  kind: MomentKind;
+  detectedAt: number;
+  startMs?: number;
+  endMs?: number;
+  refEntryId?: string;
+  text?: string;
+  keywordsHit?: string[];
+  loudnessDb?: number;
+  score?: number;
+  oneLiner?: string;
+  scoredAt?: number;
+}
+
 export interface Session {
   id: string;
   projectId: string;
@@ -80,6 +97,7 @@ export interface Session {
   serverSessionId?: string;
   aiSummary?: AiSummary;
   ambientRecording?: AmbientRecording;
+  candidateMoments?: CandidateMoment[];
 }
 
 export type AiSummaryStatus =
@@ -104,6 +122,7 @@ export interface AiSummary {
   errorCode?: string;
   idempotencyKey?: string;
   attemptStartedAt?: number;
+  highlights?: { title: string; lines: string[] }[];
 }
 
 export interface TemplateField {
@@ -151,4 +170,5 @@ export interface CaptureDraft {
   projectId?: string;
   entries: DraftSessionEntry[];
   ambientRecording?: AmbientRecording;
+  candidateMoments?: CandidateMoment[];
 }

@@ -6,7 +6,7 @@ compatibility_flags = ["nodejs_compat"]
 # Backend version surfaced via /v1/health
 [vars]
 AMBER_VERSION = "0.1.0"
-PROMPTS_VERSION = "p1"
+PROMPTS_VERSION = "p2"
 
 # D1 — relational store for sessions, summaries, token usage
 [[d1_databases]]

@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 
-import { AnthropicError, generateSummary } from '../anthropic';
+import { AnthropicError, generateSummary, isAllStubs } from '../anthropic';
 import { jsonError } from '../auth';
 import {
     getFinalSummaryByIdempotencyKey,
@@ -130,18 +130,25 @@ router.post('/sessions/:id/summarize', async (c) => {
             config,
             body,
         );
+        // If every section came back as the stub line, the run was unhelpful.
+        // Persist the result so the user sees it once, but DO NOT bind the
+        // idempotency key — that way a follow-up Generate hits Anthropic again
+        // instead of returning the stub forever from cache.
+        const stubsOnly = isAllStubs(sections);
         const row = await upsertSummary(c.env, {
             sessionId: id,
             status: 'final',
             sections,
             inputTokens,
             outputTokens,
-            idempotencyKey,
+            idempotencyKey: stubsOnly ? null : idempotencyKey,
             errorCode: null,
             errorMessage: null,
         });
         await recordTokenUsage(c.env, owner, model, inputTokens, outputTokens);
-        await markSessionFinalized(c.env, id, Date.now());
+        if (!stubsOnly) {
+            await markSessionFinalized(c.env, id, Date.now());
+        }
         const res: SummaryRes = {
             status: 'final',
             updatedAt: row.updated_at,

@@ -100,29 +100,45 @@ function parseToolInput(input: unknown): ParsedSummary | null {
     return { sections: out };
 }
 
+export const STUB_LINE = 'No matching observations captured.';
+
+function normalizeKey(value: string): string {
+    return value.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
 function normalizeSummarySections(
     sections: { title: string; lines: string[] }[],
     expectedLabels: string[],
 ): { title: string; lines: string[] }[] {
-    const byTitle = new Map<string, string[]>();
+    // Map normalized-key -> canonical label, so 'changes made', 'Changes  Made',
+    // and 'CHANGES MADE' all resolve back to whatever the template registered.
+    const canonicalByKey = new Map<string, string>();
+    for (const label of expectedLabels) {
+        canonicalByKey.set(normalizeKey(label), label);
+    }
 
+    const byCanonical = new Map<string, string[]>();
     for (const section of sections) {
-        if (!expectedLabels.includes(section.title) || byTitle.has(section.title)) {
-            continue;
-        }
+        const canonical = canonicalByKey.get(normalizeKey(section.title));
+        if (!canonical || byCanonical.has(canonical)) continue;
 
         const lines = section.lines
             .map(line => line.trim())
             .filter(Boolean)
             .slice(0, 8);
 
-        byTitle.set(section.title, lines.length ? lines : ['No matching observations captured.']);
+        byCanonical.set(canonical, lines.length ? lines : [STUB_LINE]);
     }
 
     return expectedLabels.map(title => ({
         title,
-        lines: byTitle.get(title) ?? ['No matching observations captured.'],
+        lines: byCanonical.get(title) ?? [STUB_LINE],
     }));
+}
+
+export function isAllStubs(sections: { title: string; lines: string[] }[]): boolean {
+    return sections.length === 0
+        || sections.every(s => s.lines.length === 1 && s.lines[0] === STUB_LINE);
 }
 
 async function callAnthropic(
@@ -186,8 +202,8 @@ export async function generateSummary(
             });
         }
 
-        const got = new Set(parsed.sections.map(s => s.title));
-        const missing = expectedLabels.filter(l => !got.has(l));
+        const got = new Set(parsed.sections.map(s => normalizeKey(s.title)));
+        const missing = expectedLabels.filter(l => !got.has(normalizeKey(l)));
         if (missing.length === 0 || attempt === 1) {
             const cleaned = normalizeSummarySections(parsed.sections, expectedLabels);
             return { sections: cleaned, inputTokens: totalInput, outputTokens: totalOutput, model };

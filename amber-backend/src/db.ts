@@ -136,7 +136,7 @@ export async function upsertSummary(env: Env, args: UpsertSummaryArgs): Promise<
                     updated_at = excluded.updated_at,
                     input_tokens = summaries.input_tokens + excluded.input_tokens,
                     output_tokens = summaries.output_tokens + excluded.output_tokens,
-                    idempotency_key = COALESCE(excluded.idempotency_key, summaries.idempotency_key),
+                    idempotency_key = excluded.idempotency_key,
                     error_code = excluded.error_code,
                     error_message = excluded.error_message`)
         .bind(

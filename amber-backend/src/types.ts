@@ -14,12 +14,21 @@ export type SummaryStatus =
     | 'pending';
 
 export interface BackendConfig {
-    models: { summary: string };
-    features: { aiSummariesEnabled: boolean };
+    models: { summary: string; scoring: string };
+    features: {
+        aiSummariesEnabled: boolean;
+        preScoreMoments: boolean;
+        continuousTranscription: boolean;
+    };
     limits: {
         maxTokensSummary: number;
         rateLimitPerTokenPerHour: number;
+        maxMomentsPerScoreCall: number;
+        minMomentsForBatch: number;
+        preScoreIntervalMs: number;
+        maxMomentsForSummary: number;
     };
+    triggers: { keywords: string[] };
     prompts: { version: string };
 }
 
@@ -48,12 +57,38 @@ export interface FinalizeEntry {
     transcript?: string;
 }
 
+export type MomentKind = 'entry' | 'vad_peak' | 'keyword_hit';
+
+export interface CandidateMoment {
+    id: string;
+    kind: MomentKind;
+    detectedAt: number;
+    startMs?: number;
+    endMs?: number;
+    refEntryId?: string;
+    text?: string;
+    keywordsHit?: string[];
+    loudnessDb?: number;
+    score?: number;
+    oneLiner?: string;
+    scoredAt?: number;
+}
+
+export interface ScoreMomentsReq {
+    moments: CandidateMoment[];
+}
+
+export interface ScoreMomentsRes {
+    scores: { id: string; score: number; oneLiner: string }[];
+}
+
 export interface FinalizeReq {
     entries: FinalizeEntry[];
     startContext?: string;
     templateId: string;
     templateFields: { id: string; label: string; type: 'text' | 'multiline' }[];
     idempotencyKey: string;
+    scoredMoments?: CandidateMoment[];
 }
 
 export interface SummaryRes {
@@ -64,6 +99,7 @@ export interface SummaryRes {
     errorCode?: string;
     errorMessage?: string;
     cached?: boolean;
+    highlights?: { title: string; lines: string[] }[];
 }
 
 export interface ApiErrorBody {
