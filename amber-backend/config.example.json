@@ -14,7 +14,9 @@
     "maxMomentsPerScoreCall": 30,
     "minMomentsForBatch": 3,
     "preScoreIntervalMs": 60000,
-    "maxMomentsForSummary": 8
+    "maxMomentsForSummary": 8,
+    "draftSummaryCooldownMs": 30000,
+    "draftSummaryMaxTokens": 600
   },
   "triggers": {
     "keywords": [
@@ -29,6 +31,6 @@
     ]
   },
   "prompts": {
-    "version": "p2"
+    "version": "p3"
   }
 }

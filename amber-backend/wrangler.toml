@@ -6,7 +6,7 @@ compatibility_flags = ["nodejs_compat"]
 # Backend version surfaced via /v1/health
 [vars]
 AMBER_VERSION = "0.1.0"
-PROMPTS_VERSION = "p2"
+PROMPTS_VERSION = "p3"
 
 # D1 — relational store for sessions, summaries, token usage
 [[d1_databases]]
@@ -22,6 +22,11 @@ id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
 # KV — runtime BackendConfig (cost knobs)
 [[kv_namespaces]]
 binding = "CONFIG"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+# KV — draft summary cooldown stamps
+[[kv_namespaces]]
+binding = "DRAFTS"
 id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
 
 # Allow loading prompt files at build time

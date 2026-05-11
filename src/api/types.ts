@@ -28,6 +28,8 @@ export interface BackendConfig {
         minMomentsForBatch: number;
         preScoreIntervalMs: number;
         maxMomentsForSummary: number;
+        draftSummaryCooldownMs: number;
+        draftSummaryMaxTokens: number;
     };
     triggers: { keywords: string[] };
     prompts: { version: string };
@@ -83,6 +85,20 @@ export interface ScoreMomentsReq {
 
 export interface ScoreMomentsRes {
     scores: { id: string; score: number; oneLiner: string }[];
+}
+
+export interface DraftSummaryReq {
+    entries: FinalizeEntry[];
+    scoredMoments?: CandidateMoment[];
+    runningTranscript?: string;
+    startContext?: string;
+}
+
+export interface DraftSummaryRes {
+    prose: string;
+    updatedAt: number;
+    tokenUsage: { input: number; output: number };
+    cooldownRemainingMs?: number;
 }
 
 export interface FinalizeReq {

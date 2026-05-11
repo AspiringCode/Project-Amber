@@ -11,14 +11,15 @@ import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
 import { Typography } from '../../src/components/Typography';
 import { enqueueSummary, hasGeneratableContent } from '../../src/api/summaryQueue';
-import { flushPreScore, schedulePreScore, stopPreScore } from '../../src/api/momentScoringQueue';
+import { appendCandidateMoments, flushPreScore, schedulePreScore, stopPreScore, subscribeToScoreUpdates, getLiveCandidateMoments } from '../../src/api/momentScoringQueue';
 import { fetchBackendConfig } from '../../src/api/health';
 import { createKeywordSpotter, KeywordSpotter } from '../../src/capture/keywordSpotter';
-import { createEntryMoment, createKeywordMoment, createVadMoment, mergeOverlap } from '../../src/capture/momentBus';
+import { createEntryMoment, createVadMoment, mergeOverlap } from '../../src/capture/momentBus';
 import { useAmbientRecorder } from '../../src/capture/useAmbientRecorder';
 import { createVadDetector } from '../../src/capture/vadDetector';
 import { AmbientSlicePlayer } from '../../src/components/AmbientSlicePlayer';
 import { AmbientStatusPill } from '../../src/components/AmbientStatusPill';
+import { LiveInsightsPanel } from '../../src/components/LiveInsightsPanel';
 import { useAppTheme } from '../../src/styles/ThemeProvider';
 import {
     AudioEntry,
@@ -63,6 +64,10 @@ function formatRecordingTime(durationMillis: number): string {
     return `${minutes}:${seconds}`;
 }
 
+function newMomentId(prefix: string): string {
+    return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 export default function SessionCaptureScreen() {
     const { projectId } = useLocalSearchParams<{ projectId: string }>();
     const { colors, settings } = useAppTheme();
@@ -77,18 +82,21 @@ export default function SessionCaptureScreen() {
     const keywordSpotterRef = useRef<KeywordSpotter | null>(null);
     const vadDetectorRef = useRef(createVadDetector());
     const latestMeterDbRef = useRef<number | undefined>(undefined);
+    const continuousTranscriptRef = useRef('');
 
     // Note State
     const [isAddingNote, setIsAddingNote] = useState(false);
     const [noteText, setNoteText] = useState('');
     const [speechCycle, setSpeechCycle] = useState(0);
     const [continuousSttEnabled, setContinuousSttEnabled] = useState(false);
+    const [runningTranscript, setRunningTranscript] = useState('');
 
     // Audio recording (works in Expo Go)
     const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
     const recorderState = useAudioRecorderState(audioRecorder, 150);
     const recordCandidate = useCallback((moment: CandidateMoment) => {
         candidateMomentsRef.current = mergeOverlap(candidateMomentsRef.current, [moment]);
+        void appendCandidateMoments(draftSessionId, candidateMomentsRef.current);
         if (settings.aiEnabled) {
             schedulePreScore(draftSessionId);
         }
@@ -97,7 +105,12 @@ export default function SessionCaptureScreen() {
         if (!settings.aiEnabled) return;
         latestMeterDbRef.current = sample.db;
         vadDetectorRef.current.feed(sample.timestampMs, sample.db, burst => {
-            recordCandidate(createVadMoment(burst, Date.now(), latestMeterDbRef.current));
+            const text = continuousTranscriptRef.current.slice(-500).trim() || undefined;
+            recordCandidate({
+                ...createVadMoment(burst, Date.now(), latestMeterDbRef.current),
+                id: newMomentId('m'),
+                text,
+            });
         });
     }, [recordCandidate, settings.aiEnabled]);
     const ambient = useAmbientRecorder(draftSessionId, { onMeter: handleAmbientMeter });
@@ -127,6 +140,14 @@ export default function SessionCaptureScreen() {
             setPlayingEntryId(null);
         }
     }, [audioStatus.didJustFinish]);
+
+    useEffect(() => {
+        const unsubscribe = subscribeToScoreUpdates(updatedId => {
+            if (updatedId !== draftSessionId) return;
+            candidateMomentsRef.current = getLiveCandidateMoments(draftSessionId);
+        });
+        return unsubscribe;
+    }, [draftSessionId]);
 
     useEffect(() => {
         if (!settings.aiEnabled) {
@@ -216,16 +237,35 @@ export default function SessionCaptureScreen() {
 
         const resultSub = SpeechModule.addListener('result', (event: any) => {
             const text = event.results?.[0]?.transcript ?? '';
-            if (event.isFinal) {
+            if (!event.isFinal || !text.trim()) return;
+
+            const inSliceMark = markedStartRef.current != null;
+            const ambientOn = settings.aiEnabled && ambient.status === 'recording';
+            const legacyRecorderOn = !ambientOn && isRecording;
+
+            if (inSliceMark || legacyRecorderOn) {
                 transcriptRef.current = transcriptRef.current
                     ? `${transcriptRef.current} ${text}`
                     : text;
-                if (settings.aiEnabled && text.trim()) {
-                    keywordSpotterRef.current?.feed(text, Date.now(), hit => {
-                        recordCandidate(createKeywordMoment(hit));
-                    });
-                }
             }
+
+            if (!ambientOn) return;
+
+            continuousTranscriptRef.current = `${continuousTranscriptRef.current} ${text}`.slice(-2000);
+            setRunningTranscript(continuousTranscriptRef.current);
+            keywordSpotterRef.current?.feed(text, ambient.elapsedMs, hit => {
+                const recentTail = continuousTranscriptRef.current.slice(-300);
+                const enrichedText = `${recentTail} ${hit.text}`.trim();
+                recordCandidate({
+                    id: newMomentId('m'),
+                    kind: 'keyword_hit',
+                    detectedAt: Date.now(),
+                    startMs: Math.max(0, ambient.elapsedMs - 5000),
+                    endMs: ambient.elapsedMs + 5000,
+                    keywordsHit: hit.keywordsHit,
+                    text: enrichedText,
+                });
+            });
         });
 
         const errorSub = SpeechModule.addListener('error', (event: any) => {
@@ -237,7 +277,7 @@ export default function SessionCaptureScreen() {
             resultSub.remove?.();
             errorSub.remove?.();
         };
-    }, [recordCandidate, settings.aiEnabled]);
+    }, [ambient.elapsedMs, ambient.status, isRecording, recordCandidate, settings.aiEnabled]);
 
     useEffect(() => {
         async function init() {
@@ -759,6 +799,16 @@ export default function SessionCaptureScreen() {
                         )}
                     </View>
                 ))}
+
+                <LiveInsightsPanel
+                    sessionId={draftSessionId}
+                    entries={entries as unknown as SessionEntry[]}
+                    runningTranscript={runningTranscript}
+                    enabled={settings.aiEnabled}
+                    projectId={project?.id}
+                    title={draftTitle}
+                    createdAt={draftCreatedAt}
+                />
 
                 {(entries.length > 0 || (ambient.recording?.segments.length ?? 0) > 0) && (
                     <Button

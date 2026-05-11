@@ -19,6 +19,8 @@ const FALLBACK: BackendConfig = {
         minMomentsForBatch: 3,
         preScoreIntervalMs: 60_000,
         maxMomentsForSummary: 8,
+        draftSummaryCooldownMs: 30_000,
+        draftSummaryMaxTokens: 600,
     },
     triggers: {
         keywords: [
@@ -26,7 +28,7 @@ const FALLBACK: BackendConfig = {
             'problem', 'remember', 'the main thing',
         ],
     },
-    prompts: { version: 'p2' },
+    prompts: { version: 'p3' },
 };
 
 router.get('/config', async (c) => {

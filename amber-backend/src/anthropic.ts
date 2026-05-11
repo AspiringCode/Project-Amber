@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 
+import draftSummaryPrompt from '../prompts/draft-summary.md';
 import finalSummaryPrompt from '../prompts/final-summary.md';
 import scoreMomentsPrompt from '../prompts/score-moments.md';
 import type { BackendConfig, CandidateMoment, FinalizeReq, ScoreMomentsRes } from './types';
@@ -87,6 +88,25 @@ const SCORE_TOOL = {
         },
     },
 } as const;
+
+const DRAFT_TOOL = {
+    name: 'emit_draft',
+    description: 'Emit the in-progress prose summary.',
+    input_schema: {
+        type: 'object',
+        required: ['prose'],
+        properties: {
+            prose: { type: 'string' },
+        },
+    },
+} as const;
+
+export interface DraftSummaryResult {
+    prose: string;
+    inputTokens: number;
+    outputTokens: number;
+    model: string;
+}
 
 function formatEntries(entries: FinalizeReq['entries']): string {
     if (entries.length === 0) return '(no entries)';
@@ -397,6 +417,85 @@ export async function scoreMoments(
         const retryable = status === 429 || status === 529 || status >= 500;
         throw new AnthropicError(
             (e as Error).message ?? 'Anthropic scoring call failed',
+            { code: 'ANTHROPIC_FAIL', status, retryable },
+        );
+    }
+}
+
+function buildDraftUserMessage(req: {
+    entries: FinalizeReq['entries'];
+    scoredMoments?: CandidateMoment[];
+    runningTranscript?: string;
+    startContext?: string;
+}): string {
+    const lines: string[] = [];
+    if (req.startContext) {
+        lines.push(`Session goal / context:\n${req.startContext}\n`);
+    }
+    lines.push('Entries (chronological):');
+    lines.push(formatEntries(req.entries));
+    lines.push('');
+    lines.push('Top scored moments:');
+    lines.push(formatMoments(req.scoredMoments));
+    if (req.runningTranscript?.trim()) {
+        lines.push('');
+        lines.push('Running transcript (recent spoken audio):');
+        lines.push(req.runningTranscript.trim().slice(-2000));
+    }
+    return lines.join('\n');
+}
+
+function parseDraftToolInput(input: unknown): string | null {
+    if (!input || typeof input !== 'object') return null;
+    const prose = (input as { prose?: unknown }).prose;
+    if (typeof prose !== 'string') return null;
+    return prose.trim();
+}
+
+export async function generateDraftSummary(
+    apiKey: string,
+    config: BackendConfig,
+    req: {
+        entries: FinalizeReq['entries'];
+        scoredMoments?: CandidateMoment[];
+        runningTranscript?: string;
+        startContext?: string;
+    },
+): Promise<DraftSummaryResult> {
+    const client = new Anthropic({ apiKey });
+    const model = config.models.summary;
+    const maxTokens = config.limits.draftSummaryMaxTokens;
+
+    try {
+        const res = await client.messages.create({
+            model,
+            max_tokens: maxTokens,
+            system: draftSummaryPrompt,
+            tools: [DRAFT_TOOL],
+            tool_choice: { type: 'tool', name: DRAFT_TOOL.name },
+            messages: [{ role: 'user', content: buildDraftUserMessage(req) }],
+        });
+        const block = res.content.find(contentBlock => contentBlock.type === 'tool_use');
+        const prose = block && block.type === 'tool_use' ? parseDraftToolInput(block.input) : null;
+        if (!prose) {
+            throw new AnthropicError('Model returned no valid emit_draft tool call.', {
+                code: 'BAD_TOOL_OUTPUT',
+                status: 502,
+                retryable: false,
+            });
+        }
+        return {
+            prose,
+            inputTokens: res.usage?.input_tokens ?? 0,
+            outputTokens: res.usage?.output_tokens ?? 0,
+            model,
+        };
+    } catch (e) {
+        if (e instanceof AnthropicError) throw e;
+        const status = (e as { status?: number }).status ?? 0;
+        const retryable = status === 429 || status === 529 || status >= 500;
+        throw new AnthropicError(
+            (e as Error).message ?? 'Anthropic draft call failed',
             { code: 'ANTHROPIC_FAIL', status, retryable },
         );
     }

@@ -27,6 +27,8 @@ export interface BackendConfig {
         minMomentsForBatch: number;
         preScoreIntervalMs: number;
         maxMomentsForSummary: number;
+        draftSummaryCooldownMs: number;
+        draftSummaryMaxTokens: number;
     };
     triggers: { keywords: string[] };
     prompts: { version: string };
@@ -82,6 +84,20 @@ export interface ScoreMomentsRes {
     scores: { id: string; score: number; oneLiner: string }[];
 }
 
+export interface DraftSummaryReq {
+    entries: FinalizeEntry[];
+    scoredMoments?: CandidateMoment[];
+    runningTranscript?: string;
+    startContext?: string;
+}
+
+export interface DraftSummaryRes {
+    prose: string;
+    updatedAt: number;
+    tokenUsage: { input: number; output: number };
+    cooldownRemainingMs?: number;
+}
+
 export interface FinalizeReq {
     entries: FinalizeEntry[];
     startContext?: string;
@@ -124,6 +140,7 @@ export interface Env {
     DB: D1Database;
     TOKENS: KVNamespace;
     CONFIG: KVNamespace;
+    DRAFTS: KVNamespace;
     ANTHROPIC_API_KEY: string;
     AMBER_VERSION: string;
     PROMPTS_VERSION: string;

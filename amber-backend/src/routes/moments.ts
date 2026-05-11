@@ -47,7 +47,9 @@ router.post('/sessions/:id/score-moments', async (c) => {
     const owner = c.get('owner');
     const id = c.req.param('id');
     const session = await getSessionById(c.env, id, owner);
-    if (!session) return jsonError(c, 400, 'NO_SESSION', 'Session not found.');
+    if (!session && !id.startsWith('draft-')) {
+        return jsonError(c, 400, 'NO_SESSION', 'Session not found.');
+    }
 
     let body: unknown;
     try { body = await c.req.json(); } catch { return jsonError(c, 400, 'BAD_JSON', 'Invalid JSON body.'); }
