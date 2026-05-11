@@ -24,6 +24,7 @@ export function hasGeneratableContent(entries: SessionEntry[]): boolean {
     return entries.some(entry => {
         if (entry.type === 'note') return !!entry.text.trim();
         if (entry.type === 'audio') return !!entry.transcript?.trim();
+        if (entry.type === 'photo' || entry.type === 'video') return !!entry.uri;
         return false;
     });
 }

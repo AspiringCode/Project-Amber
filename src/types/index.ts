@@ -29,6 +29,9 @@ export interface MediaEntry extends BaseEntry {
   type: 'photo' | 'video';
   uri: string;
   thumbnailUri?: string;
+  durationMs?: number;
+  aiCaption?: string;
+  aiFrameCaptions?: { timestampMs: number; caption: string }[];
 }
 
 export interface AudioEntry extends BaseEntry {
@@ -36,6 +39,7 @@ export interface AudioEntry extends BaseEntry {
   uri?: string; // present for legacy / ambient-OFF entries
   transcript?: string; // Mocked for MVP
   ambientSegmentRef?: { startMs: number; endMs: number }; // present for ambient-ON slice entries
+  transcriptionStatus?: 'pending' | 'complete' | 'failed';
 }
 
 export interface NoteEntry extends BaseEntry {
@@ -86,6 +90,23 @@ export interface CandidateMoment {
   scoredAt?: number;
 }
 
+export interface VideoAnalysisFrame {
+  timestampMs: number;
+  sharpness: number;
+  sceneDelta: number;
+  motion: number;
+  ocrText?: string;
+  haikuScore: number;
+  haikuOneLiner: string;
+}
+
+export interface VideoAnalysis {
+  entryId: string;
+  audioMoments: CandidateMoment[];
+  selectedFrames: VideoAnalysisFrame[];
+  analyzedAt: number;
+}
+
 export interface Session {
   id: string;
   projectId: string;
@@ -98,6 +119,7 @@ export interface Session {
   aiSummary?: AiSummary;
   ambientRecording?: AmbientRecording;
   candidateMoments?: CandidateMoment[];
+  videoAnalysis?: VideoAnalysis[];
 }
 
 export type AiSummaryStatus =
@@ -162,6 +184,7 @@ export interface AppSettings {
   // Phase 0 additions
   aiEnabled: boolean;
   aiConsentAcceptedAt?: number;
+  aiConsentVersion?: number;
 }
 
 export interface CaptureDraft {

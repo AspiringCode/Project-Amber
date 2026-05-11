@@ -15,11 +15,18 @@ export type SummaryStatus =
     | 'pending';
 
 export interface BackendConfig {
-    models: { summary: string; scoring: string };
+    models: {
+        summary: string;
+        scoring: string;
+        transcription: string;
+        frameRanking: string;
+    };
     features: {
         aiSummariesEnabled: boolean;
         preScoreMoments: boolean;
         continuousTranscription: boolean;
+        visionEnabled: boolean;
+        deepgramEnabled: boolean;
     };
     limits: {
         maxTokensSummary: number;
@@ -30,8 +37,25 @@ export interface BackendConfig {
         maxMomentsForSummary: number;
         draftSummaryCooldownMs: number;
         draftSummaryMaxTokens: number;
+        maxAudioFileBytes: number;
+        maxVideoFileBytes: number;
+        maxVideoDurationForTranscribe: number;
+        framesPerVideoBase: number;
+        framesPerVideoSlotMinutes: number;
+        candidateFramesPerVideo: number;
+        maxFrameDimensionPx: number;
     };
     triggers: { keywords: string[] };
+    visualWeights: {
+        sharpness: number;
+        sceneDelta: number;
+        motion: number;
+        ocrTextDensity: number;
+    };
+    fusionWeights: {
+        audio: number;
+        visual: number;
+    };
     prompts: { version: string };
 }
 
@@ -87,6 +111,58 @@ export interface ScoreMomentsRes {
     scores: { id: string; score: number; oneLiner: string }[];
 }
 
+export interface TranscribeAudioRes {
+    transcript: string;
+    words: { word: string; startMs: number; endMs: number }[];
+    durationSeconds: number;
+}
+
+export interface TranscribeVideoRes {
+    transcript: string;
+    words: { word: string; startMs: number; endMs: number }[];
+    durationMs: number;
+    scoredMoments: CandidateMoment[];
+}
+
+export interface FrameRankingInput {
+    id: string;
+    base64: string;
+    mimeType: 'image/jpeg' | 'image/png';
+    ocrText?: string;
+    audioContext?: string;
+    priorEntryContext?: string;
+}
+
+export interface FrameRankingResult {
+    id: string;
+    score: number;
+    oneLiner: string;
+}
+
+export interface RankFramesReq {
+    frames: FrameRankingInput[];
+    sessionId: string;
+    idempotencyKey: string;
+}
+
+export interface RankFramesRes {
+    rankings: FrameRankingResult[];
+    inputTokens: number;
+    outputTokens: number;
+}
+
+export interface FrameCaption {
+    entryId: string;
+    timestampMs: number;
+    oneLiner: string;
+    base64: string;
+}
+
+export interface AudioTranscriptInput {
+    entryId: string;
+    transcript: string;
+}
+
 export interface DraftSummaryReq {
     entries: FinalizeEntry[];
     scoredMoments?: CandidateMoment[];
@@ -108,6 +184,8 @@ export interface FinalizeReq {
     templateFields: { id: string; label: string; type: 'text' | 'multiline' }[];
     idempotencyKey: string;
     scoredMoments?: CandidateMoment[];
+    frameCaptions?: FrameCaption[];
+    audioTranscripts?: AudioTranscriptInput[];
 }
 
 export interface SummaryRes {

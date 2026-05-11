@@ -6,8 +6,10 @@ import healthRouter from './routes/health';
 import configRouter from './routes/config';
 import draftSummaryRouter from './routes/draft-summary';
 import momentsRouter from './routes/moments';
+import rankFramesRouter from './routes/rank-frames';
 import sessionsRouter from './routes/sessions';
 import summariesRouter from './routes/summaries';
+import transcribeRouter from './routes/transcribe';
 import type { AppVars, Env } from './types';
 
 const app = new Hono<{ Bindings: Env; Variables: AppVars }>();
@@ -32,6 +34,8 @@ app.route('/v1', configRouter);
 app.route('/v1', sessionsRouter);
 app.route('/v1', momentsRouter);
 app.route('/v1', draftSummaryRouter);
+app.route('/v1', transcribeRouter);
+app.route('/v1', rankFramesRouter);
 app.route('/v1', summariesRouter);
 
 app.notFound((c) => jsonError(c, 400, 'NOT_FOUND', `No route for ${c.req.method} ${c.req.path}`));

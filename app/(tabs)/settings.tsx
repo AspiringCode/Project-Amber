@@ -43,6 +43,8 @@ export default function SettingsScreen() {
     const [connError, setConnError] = useState<string | null>(null);
     const bundledBackendUrl = getBackendUrl();
     const effectiveBackendUrl = backendUrlInput.trim().replace(/\/+$/, '');
+    const needsPrivacyUpdate = !!settings.aiConsentAcceptedAt && (settings.aiConsentVersion ?? 1) < 2;
+    const requiresReconsent = settings.aiEnabled && needsPrivacyUpdate;
 
     const loadStorageSummary = useCallback(async () => {
         setStorageSummary(await getStorageSummary());
@@ -62,6 +64,11 @@ export default function SettingsScreen() {
             if (urlOverride) setBackendUrlInput(urlOverride);
         })();
     }, []);
+
+    useEffect(() => {
+        if (!requiresReconsent) return;
+        void updateSetting('aiEnabled', false);
+    }, [requiresReconsent, updateSetting]);
 
     const handleLogout = () => {
         Alert.alert('Logout', 'You have been logged out (Mock).', [
@@ -139,7 +146,7 @@ export default function SettingsScreen() {
     };
 
     const handleAiToggle = async (next: boolean) => {
-        if (next && !settings.aiConsentAcceptedAt) {
+        if (next && (!settings.aiConsentAcceptedAt || (settings.aiConsentVersion ?? 1) < 2)) {
             // Force first-run consent. The privacy screen will set aiEnabled itself.
             router.push({ pathname: '/privacy', params: { intent: 'enable-ai' } } as never);
             return;
@@ -179,16 +186,30 @@ export default function SettingsScreen() {
                             <View>
                                 <Typography variant="h3">AI summaries</Typography>
                                 <Typography variant="caption" color={colors.textSecondary}>
-                                    {settings.aiEnabled ? 'On — Generate uses Claude.' : 'Off — placeholder summaries only.'}
+                                    {settings.aiEnabled ? 'On - Generate uses Claude, Deepgram, and vision.' : 'Off - placeholder summaries only.'}
                                 </Typography>
                             </View>
                         </View>
                         <Switch
-                            value={settings.aiEnabled}
+                            value={settings.aiEnabled && !requiresReconsent}
                             onValueChange={handleAiToggle}
                             trackColor={{ false: colors.border, true: colors.primary }}
                         />
                     </View>
+                    {needsPrivacyUpdate ? (
+                        <View style={styles.reconsentBanner}>
+                            <Typography variant="body2" color={colors.text}>
+                                Your privacy settings need an update. Tap to review.
+                            </Typography>
+                            <Button
+                                title="Review"
+                                icon={<ShieldCheck size={18} color={colors.primaryText} />}
+                                variant="primary"
+                                onPress={() => router.push({ pathname: '/privacy', params: { intent: 'enable-ai' } } as never)}
+                                style={styles.reconsentButton}
+                            />
+                        </View>
+                    ) : null}
                     <View style={styles.optionsRow}>
                         <Button
                             title={settings.aiConsentAcceptedAt ? 'Review privacy details' : 'Read what gets sent to Anthropic'}
@@ -240,7 +261,7 @@ export default function SettingsScreen() {
                             disabled={tokenSaving}
                         />
                         <Button
-                            title={connState === 'testing' ? 'Testing…' : 'Test connection'}
+                            title={connState === 'testing' ? 'Testing...' : 'Test connection'}
                             variant="secondary"
                             loading={connState === 'testing'}
                             onPress={handleTestConnection}
@@ -251,9 +272,9 @@ export default function SettingsScreen() {
                         <View style={styles.connStatusRow}>
                             {ConnIcon ? <ConnIcon size={16} color={connColor} /> : null}
                             <Typography variant="caption" color={connColor}>
-                                {connState === 'ok' ? 'Connected — token and config look good.'
+                                {connState === 'ok' ? 'Connected - token and config look good.'
                                     : connState === 'error' ? `Could not connect: ${connError ?? 'unknown'}`
-                                    : 'Testing…'}
+                                    : 'Testing...'}
                             </Typography>
                         </View>
                     ) : null}
@@ -371,6 +392,16 @@ const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
         settingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
         settingIconText: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flex: 1 },
         optionsRow: { flexDirection: 'column', gap: spacing.sm, marginTop: spacing.md },
+        reconsentBanner: {
+            marginTop: spacing.md,
+            padding: spacing.md,
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: colors.primary,
+            backgroundColor: colors.tagBg,
+            gap: spacing.sm,
+        },
+        reconsentButton: { alignSelf: 'flex-start' },
         optionBtn: { paddingVertical: spacing.xs },
         storageStatsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md },
         storageStat: {

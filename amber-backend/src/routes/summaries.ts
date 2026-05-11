@@ -26,6 +26,8 @@ async function loadConfig(env: Env): Promise<BackendConfig> {
             features: { ...fallbackConfig.features, ...(parsed.features ?? {}) },
             limits: { ...fallbackConfig.limits, ...(parsed.limits ?? {}) },
             triggers: { ...fallbackConfig.triggers, ...(parsed.triggers ?? {}) },
+            visualWeights: { ...fallbackConfig.visualWeights, ...(parsed.visualWeights ?? {}) },
+            fusionWeights: { ...fallbackConfig.fusionWeights, ...(parsed.fusionWeights ?? {}) },
             prompts: { version: parsed.prompts?.version ?? env.PROMPTS_VERSION },
         };
     } catch {

@@ -11,7 +11,8 @@ import { AmbientSlicePlayer } from '../../src/components/AmbientSlicePlayer';
 import { HighlightsCard } from '../../src/components/HighlightsCard';
 import { SummaryProgress } from '../../src/components/SummaryProgress';
 import { Typography } from '../../src/components/Typography';
-import { cancelSummary, enqueueSummary, hasGeneratableContent, isSummaryInFlight } from '../../src/api/summaryQueue';
+import { requestSummary, type ProgressEvent, type ProgressStep } from '../../src/api/summarize';
+import { cancelSummary, hasGeneratableContent, isSummaryInFlight } from '../../src/api/summaryQueue';
 import { useSummaryPolling } from '../../src/api/useSummaryPolling';
 import { useAppTheme } from '../../src/styles/ThemeProvider';
 import { AudioEntry, defaultTemplates, NoteEntry, Session, SessionEntry, getEntriesForSession, getSessionById } from '../../src/store/storage';
@@ -21,6 +22,17 @@ type SummarySection = {
     title: string;
     lines: string[];
 };
+
+type StepState = { status: 'pending' | 'started' | 'completed' | 'failed'; elapsedMs?: number };
+const STEP_KEYS: ProgressStep[] = ['transcribe', 'analyze', 'summarize'];
+
+function initialProgressSteps(): Record<ProgressStep, StepState> {
+    return {
+        transcribe: { status: 'pending' },
+        analyze: { status: 'pending' },
+        summarize: { status: 'pending' },
+    };
+}
 
 export default function ExportSummaryScreen() {
     const { sessionId } = useLocalSearchParams<{ sessionId: string }>();
@@ -33,6 +45,14 @@ export default function ExportSummaryScreen() {
     const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(defaultTemplates[0]?.id ?? null);
     const [isGenerating, setIsGenerating] = useState(false);
     const [generateError, setGenerateError] = useState<string | null>(null);
+    const [steps, setSteps] = useState<Record<ProgressStep, StepState>>(initialProgressSteps);
+
+    const handleProgress = useCallback((event: ProgressEvent) => {
+        setSteps(prev => ({
+            ...prev,
+            [event.step]: { status: event.status, elapsedMs: event.elapsedMs },
+        }));
+    }, []);
 
     const loadData = useCallback(async () => {
         if (!sessionId) return;
@@ -146,9 +166,10 @@ export default function ExportSummaryScreen() {
 
         setGenerateError(null);
         setIsGenerating(true);
+        setSteps(initialProgressSteps());
 
         try {
-            const summary = await enqueueSummary({ session, entries, template: selectedTemplate });
+            const summary = await requestSummary({ session, entries, template: selectedTemplate }, handleProgress);
             setSession({ ...session, aiSummary: summary });
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Could not generate summary.';
@@ -258,8 +279,39 @@ export default function ExportSummaryScreen() {
                             <Card style={styles.summaryCard}>
                                 <Typography variant="h3" style={{ marginBottom: spacing.sm }}>AI Summary</Typography>
                                 <Typography variant="body2" color={colors.textSecondary}>
-                                    Add a typed note or record audio to enable AI summary. Photo-only summaries land in Phase 5 (vision).
+                                    Add a note, audio recording, photo, or video to enable AI summary.
                                 </Typography>
+                            </Card>
+                        );
+                    }
+
+                    if (isGenerating) {
+                        return (
+                            <Card style={styles.summaryCard}>
+                                <Typography variant="h3" style={{ marginBottom: spacing.sm }}>AI Summary</Typography>
+                                {STEP_KEYS.map(step => {
+                                    const state = steps[step];
+                                    const label = step === 'transcribe'
+                                        ? 'Transcribing audio'
+                                        : step === 'analyze'
+                                            ? 'Analyzing video frames'
+                                            : 'Writing summary';
+                                    const elapsed = state.elapsedMs ? ` (${(state.elapsedMs / 1000).toFixed(1)}s)` : '';
+                                    return (
+                                        <View key={step} style={styles.progressStep}>
+                                            <View style={[
+                                                styles.progressDot,
+                                                state.status === 'completed' ? styles.progressDotDone
+                                                    : state.status === 'failed' ? styles.progressDotFailed
+                                                        : state.status === 'started' ? styles.progressDotActive
+                                                            : null,
+                                            ]} />
+                                            <Typography variant="body2" color={colors.textSecondary} style={styles.progressText}>
+                                                {`${label} - ${state.status}${elapsed}`}
+                                            </Typography>
+                                        </View>
+                                    );
+                                })}
                             </Card>
                         );
                     }
@@ -290,6 +342,16 @@ export default function ExportSummaryScreen() {
                         return (
                             <SummaryProgress
                                 status="cancelled"
+                                onRetry={() => void handleGenerateSummary()}
+                            />
+                        );
+                    }
+
+                    if (summaryError) {
+                        return (
+                            <SummaryProgress
+                                status="error"
+                                errorMessage={summaryError}
                                 onRetry={() => void handleGenerateSummary()}
                             />
                         );
@@ -376,6 +438,30 @@ const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
         templateButton: {
             paddingVertical: spacing.sm,
             paddingHorizontal: spacing.md,
+        },
+        progressStep: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: spacing.sm,
+            marginVertical: 4,
+        },
+        progressDot: {
+            width: 10,
+            height: 10,
+            borderRadius: 5,
+            backgroundColor: colors.border,
+        },
+        progressDotActive: {
+            backgroundColor: colors.primary,
+        },
+        progressDotDone: {
+            backgroundColor: colors.success,
+        },
+        progressDotFailed: {
+            backgroundColor: colors.danger,
+        },
+        progressText: {
+            flex: 1,
         },
         statusRow: {
             flexDirection: 'row',

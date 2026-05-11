@@ -22,6 +22,7 @@ export default function PrivacyConsentScreen() {
         setAccepting(true);
         try {
             await updateSetting('aiConsentAcceptedAt', Date.now());
+            await updateSetting('aiConsentVersion', 2);
             if (isEnableFlow) await updateSetting('aiEnabled', true);
             router.back();
         } catch (err) {
@@ -32,7 +33,7 @@ export default function PrivacyConsentScreen() {
     };
 
     const handleDecline = () => {
-        if (isEnableFlow) updateSetting('aiEnabled', false);
+        if (isEnableFlow) void updateSetting('aiEnabled', false);
         router.back();
     };
 
@@ -58,30 +59,30 @@ export default function PrivacyConsentScreen() {
                         Before AI summaries turn on
                     </Typography>
                     <Typography variant="body1" color={colors.textSecondary}>
-                        Project Amber can generate structured documentation from your session entries by sending data to Anthropic&apos;s Claude API through a small backend you control.
+                        Project Amber can generate structured documentation from your session entries by sending data to Anthropic&apos;s Claude API and Deepgram through a small backend you control.
                     </Typography>
                 </Card>
 
                 <Card style={styles.card}>
                     <Typography variant="h3" style={{ marginBottom: spacing.sm }}>What gets sent</Typography>
-                    <Typography variant="body2" color={colors.textSecondary} style={styles.bullet}>{'• Typed notes you record in a session.'}</Typography>
-                    <Typography variant="body2" color={colors.textSecondary} style={styles.bullet}>{'• Audio transcripts (the text), not the raw audio file.'}</Typography>
-                    <Typography variant="body2" color={colors.textSecondary} style={styles.bullet}>{'• Photo and video labels you typed, plus timestamps.'}</Typography>
-                    <Typography variant="body2" color={colors.textSecondary} style={styles.bullet}>{'• Optional session goal you set at the start.'}</Typography>
-                    <Typography variant="body2" color={colors.textSecondary} style={styles.bullet}>{'• The template fields you chose for the summary.'}</Typography>
+                    <Typography variant="body2" color={colors.textSecondary} style={styles.bullet}>- Typed notes you record in a session.</Typography>
+                    <Typography variant="body2" color={colors.textSecondary} style={styles.bullet}>- Audio you record while AI is enabled may be sent to Deepgram for transcription.</Typography>
+                    <Typography variant="body2" color={colors.textSecondary} style={styles.bullet}>- Images extracted from your videos may be sent to Anthropic for captioning when you tap Generate Summary.</Typography>
+                    <Typography variant="body2" color={colors.textSecondary} style={styles.bullet}>- Session goals, timestamps, and selected template fields.</Typography>
                 </Card>
 
                 <Card style={styles.card}>
-                    <Typography variant="h3" style={{ marginBottom: spacing.sm }}>What does NOT leave your device</Typography>
-                    <Typography variant="body2" color={colors.textSecondary} style={styles.bullet}>{'• Raw audio files. Photo and video files. Future ambient recordings.'}</Typography>
-                    <Typography variant="body2" color={colors.textSecondary} style={styles.bullet}>{'• Anything else, until later phases enable image vision (you will be asked again).'}</Typography>
+                    <Typography variant="h3" style={{ marginBottom: spacing.sm }}>Retention</Typography>
+                    <Typography variant="body2" color={colors.textSecondary} style={styles.bullet}>- Deepgram and our backend do not retain audio beyond the request duration.</Typography>
+                    <Typography variant="body2" color={colors.textSecondary} style={styles.bullet}>- Anthropic and our backend do not retain extracted video images beyond the request duration.</Typography>
+                    <Typography variant="body2" color={colors.textSecondary} style={styles.bullet}>- Transcribed text and generated summaries are stored locally in the app.</Typography>
                 </Card>
 
                 <Card style={styles.card}>
                     <Typography variant="h3" style={{ marginBottom: spacing.sm }}>You stay in control</Typography>
-                    <Typography variant="body2" color={colors.textSecondary} style={styles.bullet}>{'• Toggle "Enable AI summaries" off in Settings at any time.'}</Typography>
-                    <Typography variant="body2" color={colors.textSecondary} style={styles.bullet}>{'• With AI off, the existing placeholder summary still works.'}</Typography>
-                    <Typography variant="body2" color={colors.textSecondary} style={styles.bullet}>{'• Anthropic does not retain inputs sent through the standard API for training.'}</Typography>
+                    <Typography variant="body2" color={colors.textSecondary} style={styles.bullet}>- Toggle Enable AI summaries off in Settings at any time.</Typography>
+                    <Typography variant="body2" color={colors.textSecondary} style={styles.bullet}>- With AI off, the existing placeholder summary still works.</Typography>
+                    <Typography variant="body2" color={colors.textSecondary} style={styles.bullet}>- Anthropic does not retain standard API inputs for training.</Typography>
                 </Card>
 
                 {settings.aiConsentAcceptedAt && !isEnableFlow ? (
@@ -95,7 +96,7 @@ export default function PrivacyConsentScreen() {
                 {isEnableFlow ? (
                     <>
                         <Button
-                            title="I accept — turn AI on"
+                            title="I accept - turn AI on"
                             variant="primary"
                             loading={accepting}
                             onPress={handleAccept}

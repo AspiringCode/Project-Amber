@@ -6,11 +6,18 @@ import type { AppVars, BackendConfig, Env } from '../types';
 const router = new Hono<{ Bindings: Env; Variables: AppVars }>();
 
 const FALLBACK: BackendConfig = {
-    models: { summary: 'claude-sonnet-4-6', scoring: 'claude-haiku-4-5' },
+    models: {
+        summary: 'claude-sonnet-4-6',
+        scoring: 'claude-haiku-4-5',
+        transcription: 'nova-2',
+        frameRanking: 'claude-haiku-4-5',
+    },
     features: {
         aiSummariesEnabled: true,
         preScoreMoments: true,
         continuousTranscription: true,
+        visionEnabled: true,
+        deepgramEnabled: true,
     },
     limits: {
         maxTokensSummary: 4000,
@@ -21,6 +28,13 @@ const FALLBACK: BackendConfig = {
         maxMomentsForSummary: 8,
         draftSummaryCooldownMs: 30_000,
         draftSummaryMaxTokens: 600,
+        maxAudioFileBytes: 25_000_000,
+        maxVideoFileBytes: 80_000_000,
+        maxVideoDurationForTranscribe: 180,
+        framesPerVideoBase: 3,
+        framesPerVideoSlotMinutes: 15,
+        candidateFramesPerVideo: 10,
+        maxFrameDimensionPx: 1024,
     },
     triggers: {
         keywords: [
@@ -28,7 +42,17 @@ const FALLBACK: BackendConfig = {
             'problem', 'remember', 'the main thing',
         ],
     },
-    prompts: { version: 'p3' },
+    visualWeights: {
+        sharpness: 0.2,
+        sceneDelta: 0.3,
+        motion: 0.2,
+        ocrTextDensity: 0.3,
+    },
+    fusionWeights: {
+        audio: 0.5,
+        visual: 0.5,
+    },
+    prompts: { version: 'p4' },
 };
 
 router.get('/config', async (c) => {
@@ -45,6 +69,8 @@ router.get('/config', async (c) => {
             features: { ...FALLBACK.features, ...(parsed.features ?? {}) },
             limits: { ...FALLBACK.limits, ...(parsed.limits ?? {}) },
             triggers: { ...FALLBACK.triggers, ...(parsed.triggers ?? {}) },
+            visualWeights: { ...FALLBACK.visualWeights, ...(parsed.visualWeights ?? {}) },
+            fusionWeights: { ...FALLBACK.fusionWeights, ...(parsed.fusionWeights ?? {}) },
             prompts: { version: parsed.prompts?.version ?? c.env.PROMPTS_VERSION },
         };
         return c.json(merged);

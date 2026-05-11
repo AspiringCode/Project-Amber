@@ -1,12 +1,16 @@
 {
   "models": {
     "summary": "claude-sonnet-4-6",
-    "scoring": "claude-haiku-4-5"
+    "scoring": "claude-haiku-4-5",
+    "transcription": "nova-2",
+    "frameRanking": "claude-haiku-4-5"
   },
   "features": {
     "aiSummariesEnabled": true,
     "preScoreMoments": true,
-    "continuousTranscription": true
+    "continuousTranscription": true,
+    "visionEnabled": true,
+    "deepgramEnabled": true
   },
   "limits": {
     "maxTokensSummary": 1200,
@@ -16,7 +20,14 @@
     "preScoreIntervalMs": 60000,
     "maxMomentsForSummary": 8,
     "draftSummaryCooldownMs": 30000,
-    "draftSummaryMaxTokens": 600
+    "draftSummaryMaxTokens": 600,
+    "maxAudioFileBytes": 25000000,
+    "maxVideoFileBytes": 80000000,
+    "maxVideoDurationForTranscribe": 180,
+    "framesPerVideoBase": 3,
+    "framesPerVideoSlotMinutes": 15,
+    "candidateFramesPerVideo": 10,
+    "maxFrameDimensionPx": 1024
   },
   "triggers": {
     "keywords": [
@@ -30,7 +41,17 @@
       "the main thing"
     ]
   },
+  "visualWeights": {
+    "sharpness": 0.2,
+    "sceneDelta": 0.3,
+    "motion": 0.2,
+    "ocrTextDensity": 0.3
+  },
+  "fusionWeights": {
+    "audio": 0.5,
+    "visual": 0.5
+  },
   "prompts": {
-    "version": "p3"
+    "version": "p4"
   }
 }

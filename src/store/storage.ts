@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 
-import { AiSummary, AmbientRecording, AppSettings, CandidateMoment, CaptureDraft, MaterialReference, Project, Session, SessionEntry, Template, UserTemplate } from '../types';
+import { AiSummary, AmbientRecording, AppSettings, CandidateMoment, CaptureDraft, MaterialReference, Project, Session, SessionEntry, Template, UserTemplate, VideoAnalysis } from '../types';
 export * from '../types';
 
 // Mock initial templates
@@ -373,6 +373,37 @@ export const clearCaptureDraft = async (): Promise<void> => {
     }
 };
 
+export const updateEntryTranscript = async (
+    sessionId: string,
+    entryId: string,
+    transcript: string,
+    status: 'pending' | 'complete' | 'failed',
+): Promise<void> => {
+    const draft = await getCaptureDraft();
+    if (draft) {
+        const idx = draft.entries.findIndex(entry => entry.id === entryId);
+        if (idx >= 0 && draft.entries[idx]?.type === 'audio') {
+            draft.entries[idx] = {
+                ...draft.entries[idx],
+                transcript: transcript || (draft.entries[idx] as { transcript?: string }).transcript,
+                transcriptionStatus: status,
+            } as typeof draft.entries[number];
+            await saveCaptureDraft(draft);
+        }
+    }
+
+    const entries = await getEntries();
+    const idx = entries.findIndex(entry => entry.sessionId === sessionId && entry.id === entryId);
+    if (idx >= 0 && entries[idx]?.type === 'audio') {
+        entries[idx] = {
+            ...entries[idx],
+            transcript: transcript || (entries[idx] as { transcript?: string }).transcript,
+            transcriptionStatus: status,
+        } as SessionEntry;
+        await saveItems(KEYS.ENTRIES, entries);
+    }
+};
+
 export const discardCaptureDraft = async (): Promise<void> => {
     try {
         const draft = await getCaptureDraft();
@@ -619,6 +650,12 @@ export const saveCandidateMoments = async (sessionId: string, moments: Candidate
         ...session,
         candidateMoments: Array.from(byId.values()).sort((a, b) => a.detectedAt - b.detectedAt),
     });
+};
+
+export const saveVideoAnalysis = async (sessionId: string, analyses: VideoAnalysis[]): Promise<void> => {
+    const session = await getSessionById(sessionId);
+    if (!session) return;
+    await saveSession({ ...session, videoAnalysis: analyses });
 };
 
 export const denormalizeScoresToEntries = async (sessionId: string, scores: { id: string; score: number; oneLiner: string }[]): Promise<void> => {

@@ -151,15 +151,30 @@ export default function SessionDetailScreen() {
                                             <MoreHorizontal size={20} color={colors.textTertiary} />
                                         </View>
 
-                                        {(entry as AudioEntry).transcript ? (
-                                            <Typography variant="body2" color={colors.textSecondary}
-                                                style={{ marginVertical: spacing.sm, fontStyle: 'italic' }}>
-                                                {(entry as AudioEntry).transcript}
-                                            </Typography>
-                                        ) : (
-                                            <Typography variant="body2" color={colors.textTertiary}
-                                                style={{ marginVertical: spacing.sm, fontStyle: 'italic' }}>Waiting...</Typography>
-                                        )}
+                                        {(() => {
+                                            const audio = entry as AudioEntry;
+                                            if (audio.transcript) {
+                                                return (
+                                                    <Typography variant="body2" color={colors.textSecondary}
+                                                        style={{ marginVertical: spacing.sm, fontStyle: 'italic' }}>
+                                                        {audio.transcript}
+                                                    </Typography>
+                                                );
+                                            }
+                                            const text = audio.transcriptionStatus === 'pending'
+                                                ? 'Transcribing...'
+                                                : audio.transcriptionStatus === 'failed'
+                                                    ? '(transcription unavailable)'
+                                                    : audio.transcriptionStatus === 'complete'
+                                                        ? '(no speech detected)'
+                                                        : 'Waiting...';
+                                            return (
+                                                <Typography variant="body2" color={colors.textTertiary}
+                                                    style={{ marginVertical: spacing.sm, fontStyle: 'italic' }}>
+                                                    {text}
+                                                </Typography>
+                                            );
+                                        })()}
 
                                         {(entry as AudioEntry).ambientSegmentRef && session.ambientRecording ? (
                                             <AmbientSlicePlayer

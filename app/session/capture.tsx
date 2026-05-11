@@ -36,6 +36,7 @@ import {
     saveCaptureDraft,
     Session,
     SessionEntry,
+    updateEntryTranscript,
 } from '../../src/store/storage';
 import { radius, spacing } from '../../src/styles/theme';
 
@@ -189,8 +190,23 @@ export default function SessionCaptureScreen() {
 
     // Speech recognition transcript (only when native module is available)
     const transcriptRef = useRef('');
+    const finalEventResolverRef = useRef<((text: string) => void) | null>(null);
     const usingSpeechRef = useRef(false);
     const markedStartRef = useRef<number | null>(null);
+
+    const awaitFinalSpeech = useCallback((timeoutMs = 1500): Promise<string> => {
+        return new Promise(resolve => {
+            const timer = setTimeout(() => {
+                finalEventResolverRef.current = null;
+                resolve('');
+            }, timeoutMs);
+            finalEventResolverRef.current = (text: string) => {
+                clearTimeout(timer);
+                finalEventResolverRef.current = null;
+                resolve(text);
+            };
+        });
+    }, []);
 
     useEffect(() => {
         if (!settings.aiEnabled || !continuousSttEnabled || !SpeechModule || ambient.status !== 'recording') return;
@@ -247,6 +263,10 @@ export default function SessionCaptureScreen() {
                 transcriptRef.current = transcriptRef.current
                     ? `${transcriptRef.current} ${text}`
                     : text;
+            }
+
+            if (finalEventResolverRef.current) {
+                finalEventResolverRef.current(text);
             }
 
             if (!ambientOn) return;
@@ -405,6 +425,7 @@ export default function SessionCaptureScreen() {
             type: asset.type === 'video' ? 'video' : 'photo',
             uri: asset.uri,
             thumbnailUri: thumbUri,
+            durationMs: asset.duration ?? undefined,
             timestamp: Date.now(),
             label,
         };
@@ -483,17 +504,45 @@ export default function SessionCaptureScreen() {
 
                 const uri = audioRecorder.uri;
                 if (uri) {
-                    const transcript = transcriptRef.current.trim();
+                    const aiEnabled = settings.aiEnabled;
+                    const deepgramAvailable = aiEnabled;
+                    let eagerTranscript = transcriptRef.current.trim();
+                    if (!deepgramAvailable && SpeechModule) {
+                        const last = await awaitFinalSpeech(1500);
+                        if (last && !eagerTranscript.endsWith(last)) {
+                            eagerTranscript = eagerTranscript ? `${eagerTranscript} ${last}` : last;
+                        }
+                    }
+                    const entryId = `e-${Date.now()}`;
                     const entry: DraftSessionEntry = {
-                        id: `e-${Date.now()}`,
+                        id: entryId,
                         type: 'audio',
                         uri,
                         timestamp: Date.now(),
                         label: 'Voice Note',
-                        transcript: transcript || undefined,
+                        transcript: deepgramAvailable ? undefined : (eagerTranscript || undefined),
+                        transcriptionStatus: deepgramAvailable ? 'pending' : undefined,
                     };
                     await addEntry(entry);
                     transcriptRef.current = '';
+
+                    if (deepgramAvailable) {
+                        void (async () => {
+                            try {
+                                const { transcribeAudio } = await import('../../src/api/transcribe');
+                                const result = await transcribeAudio(uri, 'audio/mp4');
+                                await updateEntryTranscript(draftSessionId, entryId, result.transcript || '', 'complete');
+                                setEntries(prev => prev.map(item => item.id === entryId && item.type === 'audio'
+                                    ? { ...item, transcript: result.transcript || undefined, transcriptionStatus: 'complete' }
+                                    : item));
+                            } catch {
+                                await updateEntryTranscript(draftSessionId, entryId, '', 'failed');
+                                setEntries(prev => prev.map(item => item.id === entryId && item.type === 'audio'
+                                    ? { ...item, transcriptionStatus: 'failed' }
+                                    : item));
+                            }
+                        })();
+                    }
                 }
             } catch (err) {
                 console.error('Failed to stop recording', err);

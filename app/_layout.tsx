@@ -18,6 +18,14 @@ function RootNavigator() {
 
   useEffect(() => {
     initializeMockData();
+    void (async () => {
+      try {
+        const { resumePendingTranscriptions } = await import('../src/api/pendingTranscriptions');
+        await resumePendingTranscriptions();
+      } catch {
+        // Best-effort background recovery.
+      }
+    })();
   }, []);
 
   return (

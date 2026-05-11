@@ -1,6 +1,17 @@
-import type { AiSummary, Session, SessionEntry, Template } from '../types';
+import * as ImageManipulator from 'expo-image-manipulator';
+import * as VideoThumbnails from 'expo-video-thumbnails';
 
-import { enqueueSummary } from './summaryQueue';
+import { request } from './client';
+import { fetchBackendConfig } from './health';
+import { rankFrames as rankFramesApi } from './rankFrames';
+import { registerSession } from './sessions';
+import { computeIdempotencyKey, hasGeneratableContent } from './summaryQueue';
+import { transcribeAudio, transcribeVideo } from './transcribe';
+import { computeFrameBudget, fuseAudioVisual } from './videoFrameSelector';
+import { analyzeVideo } from '../capture/videoAnalyzer';
+import { saveAiSummary, saveVideoAnalysis, updateEntryTranscript } from '../store/storage';
+import type { AiSummary, AudioEntry, MediaEntry, Session, SessionEntry, Template, VideoAnalysis } from '../types';
+import type { AudioTranscriptInput, FinalizeEntry, FinalizeReq, FrameCaption, FrameRankingInput, SummaryRes } from './types';
 
 export interface RequestSummaryArgs {
     session: Session;
@@ -8,6 +19,216 @@ export interface RequestSummaryArgs {
     template: Template;
 }
 
-export async function requestSummary(args: RequestSummaryArgs): Promise<AiSummary> {
-    return enqueueSummary(args);
+export type ProgressStep = 'transcribe' | 'analyze' | 'summarize';
+export interface ProgressEvent {
+    step: ProgressStep;
+    status: 'started' | 'completed' | 'failed';
+    elapsedMs?: number;
+}
+
+export type ProgressCallback = (event: ProgressEvent) => void;
+
+function toFinalizeEntry(entry: SessionEntry): FinalizeEntry {
+    const base: FinalizeEntry = { id: entry.id, type: entry.type, timestamp: entry.timestamp };
+    if (entry.label) base.label = entry.label;
+    if (entry.type === 'note') base.text = entry.text;
+    if (entry.type === 'audio') base.transcript = entry.transcript;
+    return base;
+}
+
+async function imageToBase64(uri: string, width: number): Promise<string | null> {
+    const resized = await ImageManipulator.manipulateAsync(
+        uri,
+        [{ resize: { width } }],
+        { base64: true, format: ImageManipulator.SaveFormat.JPEG, compress: 0.85 },
+    );
+    return resized.base64 ?? null;
+}
+
+export async function requestSummary(args: RequestSummaryArgs, onProgress?: ProgressCallback): Promise<AiSummary> {
+    const { session, entries, template } = args;
+    const config = await fetchBackendConfig();
+    const previousSections = session.aiSummary?.sections ?? [];
+    const startedAt = Date.now();
+
+    if (!hasGeneratableContent(entries) && !entries.some(entry => entry.type === 'video' || entry.type === 'photo')) {
+        const skipped: AiSummary = {
+            sections: previousSections,
+            updatedAt: Date.now(),
+            status: 'idle',
+            templateId: template.id,
+            errorMessage: 'No content to summarize.',
+        };
+        await saveAiSummary(session.id, skipped);
+        return skipped;
+    }
+
+    await saveAiSummary(session.id, {
+        sections: previousSections,
+        updatedAt: startedAt,
+        status: 'registering',
+        templateId: template.id,
+        attemptStartedAt: startedAt,
+    });
+
+    const serverId = await registerSession(session, template);
+    const audioTranscripts: AudioTranscriptInput[] = [];
+
+    onProgress?.({ step: 'transcribe', status: 'started' });
+    const transcribeStart = Date.now();
+    try {
+        if (config.features.deepgramEnabled) {
+            for (const entry of entries) {
+                if (entry.type !== 'audio') continue;
+                const audio = entry as AudioEntry;
+                if (audio.transcript) {
+                    audioTranscripts.push({ entryId: audio.id, transcript: audio.transcript });
+                    continue;
+                }
+                if (!audio.uri) continue;
+                const result = await transcribeAudio(audio.uri, 'audio/mp4');
+                await updateEntryTranscript(session.id, audio.id, result.transcript, 'complete');
+                audioTranscripts.push({ entryId: audio.id, transcript: result.transcript });
+            }
+        }
+        onProgress?.({ step: 'transcribe', status: 'completed', elapsedMs: Date.now() - transcribeStart });
+    } catch (error) {
+        onProgress?.({ step: 'transcribe', status: 'failed', elapsedMs: Date.now() - transcribeStart });
+        throw error;
+    }
+
+    const frameCaptions: FrameCaption[] = [];
+    const analyses: VideoAnalysis[] = [...(session.videoAnalysis ?? [])];
+
+    onProgress?.({ step: 'analyze', status: 'started' });
+    const analyzeStart = Date.now();
+    try {
+        if (config.features.visionEnabled) {
+            const videos = entries.filter((entry): entry is MediaEntry => entry.type === 'video');
+            for (const video of videos) {
+                let audioMoments = session.candidateMoments ?? [];
+                if (config.features.deepgramEnabled) {
+                    try {
+                        const transcript = await transcribeVideo(video.uri, 'video/mp4');
+                        audioMoments = transcript.scoredMoments;
+                    } catch {
+                        audioMoments = session.candidateMoments ?? [];
+                    }
+                }
+
+                const durationMs = video.durationMs ?? 15000;
+                const budget = computeFrameBudget(durationMs, config.limits);
+                const visualCandidates = await analyzeVideo(video.uri, durationMs, {
+                    weights: config.visualWeights,
+                    candidateLimit: budget.candidateCount,
+                    dedupChiSquaredThreshold: 0.05,
+                });
+                const fused = fuseAudioVisual(visualCandidates, audioMoments, config.fusionWeights)
+                    .sort((a, b) => b.score - a.score)
+                    .slice(0, budget.candidateCount);
+
+                const rankInputs: FrameRankingInput[] = [];
+                for (const candidate of fused) {
+                    const base64 = await imageToBase64(candidate.thumbnailUri, 512);
+                    if (!base64) continue;
+                    const overlap = audioMoments.find(moment =>
+                        (moment.startMs ?? 0) <= candidate.timestampMs + 1500
+                        && (moment.endMs ?? 0) >= candidate.timestampMs - 1500,
+                    );
+                    rankInputs.push({
+                        id: `${video.id}-${candidate.timestampMs}`,
+                        base64,
+                        mimeType: 'image/jpeg',
+                        ocrText: candidate.ocrText || undefined,
+                        audioContext: overlap?.text,
+                    });
+                }
+
+                const rankings = rankInputs.length
+                    ? (await rankFramesApi(session.id, rankInputs, `${session.id}:${video.id}`)).rankings
+                    : [];
+                const selected = rankings.sort((a, b) => b.score - a.score).slice(0, budget.K);
+
+                const analysis: VideoAnalysis = {
+                    entryId: video.id,
+                    audioMoments,
+                    selectedFrames: selected.map(ranking => {
+                        const timestampMs = Number(ranking.id.split('-').pop() ?? '0');
+                        const candidate = fused.find(item => item.timestampMs === timestampMs);
+                        return {
+                            timestampMs,
+                            sharpness: candidate?.sharpness ?? 0,
+                            sceneDelta: candidate?.sceneDelta ?? 0,
+                            motion: candidate?.motion ?? 0,
+                            ocrText: candidate?.ocrText,
+                            haikuScore: ranking.score,
+                            haikuOneLiner: ranking.oneLiner,
+                        };
+                    }),
+                    analyzedAt: Date.now(),
+                };
+                const existingIdx = analyses.findIndex(item => item.entryId === video.id);
+                if (existingIdx >= 0) analyses[existingIdx] = analysis; else analyses.push(analysis);
+
+                for (const frame of analysis.selectedFrames) {
+                    const thumb = await VideoThumbnails.getThumbnailAsync(video.uri, { time: frame.timestampMs, quality: 0.8 });
+                    const base64 = await imageToBase64(thumb.uri, config.limits.maxFrameDimensionPx);
+                    if (base64) {
+                        frameCaptions.push({
+                            entryId: video.id,
+                            timestampMs: frame.timestampMs,
+                            oneLiner: frame.haikuOneLiner,
+                            base64,
+                        });
+                    }
+                }
+            }
+            if (analyses.length > 0) await saveVideoAnalysis(session.id, analyses);
+        }
+        onProgress?.({ step: 'analyze', status: 'completed', elapsedMs: Date.now() - analyzeStart });
+    } catch (error) {
+        onProgress?.({ step: 'analyze', status: 'failed', elapsedMs: Date.now() - analyzeStart });
+        throw error;
+    }
+
+    onProgress?.({ step: 'summarize', status: 'started' });
+    const summarizeStart = Date.now();
+    try {
+        const idempotencyKey = computeIdempotencyKey(template.id, entries);
+        const body: FinalizeReq = {
+            entries: entries.map(toFinalizeEntry),
+            startContext: session.startContext,
+            templateId: template.id,
+            templateFields: template.fields,
+            idempotencyKey,
+            scoredMoments: session.candidateMoments,
+            frameCaptions: frameCaptions.length > 0 ? frameCaptions : undefined,
+            audioTranscripts: audioTranscripts.length > 0 ? audioTranscripts : undefined,
+        };
+
+        const response = await request<SummaryRes>(`/v1/sessions/${serverId}/summarize`, {
+            method: 'POST',
+            body,
+            timeoutMs: 90000,
+            retries: 0,
+        });
+        const summary: AiSummary = {
+            sections: response.sections,
+            updatedAt: response.updatedAt || Date.now(),
+            status: response.status,
+            templateId: template.id,
+            idempotencyKey,
+            inputTokens: response.tokenUsage.input,
+            outputTokens: response.tokenUsage.output,
+            errorCode: response.errorCode,
+            errorMessage: response.errorMessage,
+            highlights: response.highlights,
+        };
+        await saveAiSummary(session.id, summary);
+        onProgress?.({ step: 'summarize', status: 'completed', elapsedMs: Date.now() - summarizeStart });
+        return summary;
+    } catch (error) {
+        onProgress?.({ step: 'summarize', status: 'failed', elapsedMs: Date.now() - summarizeStart });
+        throw error;
+    }
 }

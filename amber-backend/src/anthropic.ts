@@ -2,8 +2,9 @@ import Anthropic from '@anthropic-ai/sdk';
 
 import draftSummaryPrompt from '../prompts/draft-summary.md';
 import finalSummaryPrompt from '../prompts/final-summary.md';
+import rankFramesPrompt from '../prompts/rank-frames.md';
 import scoreMomentsPrompt from '../prompts/score-moments.md';
-import type { BackendConfig, CandidateMoment, FinalizeReq, ScoreMomentsRes } from './types';
+import type { BackendConfig, CandidateMoment, FinalizeReq, FrameRankingInput, RankFramesRes, ScoreMomentsRes } from './types';
 
 export interface SummaryResult {
     sections: { title: string; lines: string[] }[];
@@ -126,6 +127,14 @@ function formatEntries(entries: FinalizeReq['entries']): string {
     }).join('\n');
 }
 
+function formatEntriesWithOverrides(req: FinalizeReq): string {
+    const overrides = new Map((req.audioTranscripts ?? []).map(transcript => [transcript.entryId, transcript.transcript]));
+    const entries = req.entries.map(entry => entry.type === 'audio' && overrides.has(entry.id)
+        ? { ...entry, transcript: overrides.get(entry.id) }
+        : entry);
+    return formatEntries(entries);
+}
+
 function formatMoments(moments?: CandidateMoment[], maxMoments = 8): string {
     const scored = (moments ?? [])
         .filter(moment => typeof moment.score === 'number')
@@ -156,7 +165,7 @@ function buildUserMessage(req: FinalizeReq, missingLabels?: string[]): string {
     }
     lines.push('');
     lines.push('Entries (chronological):');
-    lines.push(formatEntries(req.entries));
+    lines.push(formatEntriesWithOverrides(req));
     lines.push('');
     lines.push('Scored candidate moments for Highlights:');
     lines.push(formatMoments(req.scoredMoments));
@@ -251,16 +260,28 @@ async function callAnthropic(
     client: Anthropic,
     model: string,
     userMessage: string,
+    req: FinalizeReq,
     maxTokens: number,
 ): Promise<{ parsed: ParsedSummary | null; inputTokens: number; outputTokens: number }> {
     try {
+        const content: Record<string, unknown>[] = [{ type: 'text', text: userMessage }];
+        for (const frame of req.frameCaptions ?? []) {
+            content.push({
+                type: 'image',
+                source: { type: 'base64', media_type: 'image/jpeg', data: frame.base64 },
+            });
+            content.push({
+                type: 'text',
+                text: `Frame from entry ${frame.entryId} at ${Math.round(frame.timestampMs / 1000)}s: ${frame.oneLiner}`,
+            });
+        }
         const res = await client.messages.create({
             model,
             max_tokens: maxTokens,
             system: finalSummaryPrompt,
             tools: [SUMMARY_TOOL],
             tool_choice: { type: 'tool', name: SUMMARY_TOOL.name },
-            messages: [{ role: 'user', content: userMessage }],
+            messages: [{ role: 'user', content: content as never }],
         });
         const block = res.content.find(contentBlock => contentBlock.type === 'tool_use');
         const parsed = block && block.type === 'tool_use' ? parseToolInput(block.input) : null;
@@ -294,7 +315,7 @@ export async function generateSummary(
     let totalOutput = 0;
 
     for (let attempt = 0; attempt < 2; attempt++) {
-        const { parsed, inputTokens, outputTokens } = await callAnthropic(client, model, userMessage, maxTokens);
+        const { parsed, inputTokens, outputTokens } = await callAnthropic(client, model, userMessage, req, maxTokens);
         totalInput += inputTokens;
         totalOutput += outputTokens;
 
@@ -327,6 +348,98 @@ export async function generateSummary(
         status: 500,
         retryable: false,
     });
+}
+
+const FRAME_RANKING_TOOL = {
+    name: 'emit_frame_rankings',
+    description: 'Emit per-frame documentation-worthiness rankings.',
+    input_schema: {
+        type: 'object',
+        required: ['rankings'],
+        properties: {
+            rankings: {
+                type: 'array',
+                items: {
+                    type: 'object',
+                    required: ['id', 'score', 'oneLiner'],
+                    properties: {
+                        id: { type: 'string' },
+                        score: { type: 'number', minimum: 0, maximum: 1 },
+                        oneLiner: { type: 'string' },
+                    },
+                },
+            },
+        },
+    },
+} as const;
+
+function parseFrameRankingInput(input: unknown): RankFramesRes['rankings'] {
+    if (!input || typeof input !== 'object') return [];
+    const raw = (input as { rankings?: unknown }).rankings;
+    if (!Array.isArray(raw)) return [];
+    return raw.flatMap(item => {
+        if (!item || typeof item !== 'object') return [];
+        const id = (item as { id?: unknown }).id;
+        const score = (item as { score?: unknown }).score;
+        const oneLiner = (item as { oneLiner?: unknown }).oneLiner;
+        if (typeof id !== 'string' || typeof score !== 'number' || typeof oneLiner !== 'string') return [];
+        return [{ id, score: Math.max(0, Math.min(1, score)), oneLiner: oneLiner.trim().slice(0, 180) }];
+    });
+}
+
+export async function rankFrames(
+    apiKey: string,
+    config: BackendConfig,
+    frames: FrameRankingInput[],
+): Promise<RankFramesRes & { model: string }> {
+    if (frames.length === 0) {
+        return { rankings: [], inputTokens: 0, outputTokens: 0, model: config.models.frameRanking };
+    }
+
+    const client = new Anthropic({ apiKey });
+    const model = config.models.frameRanking;
+    const perFrameBlocks = frames.map((frame, idx) => {
+        const parts = [`Frame #${idx + 1} id=${frame.id}`];
+        if (frame.ocrText) parts.push(`OCR text: ${frame.ocrText.slice(0, 400)}`);
+        if (frame.audioContext) parts.push(`Audio context: ${frame.audioContext.slice(0, 400)}`);
+        if (frame.priorEntryContext) parts.push(`Prior entries: ${frame.priorEntryContext.slice(0, 300)}`);
+        return parts.join('\n');
+    }).join('\n\n');
+    const text = rankFramesPrompt.replace('{{per_frame_blocks}}', perFrameBlocks);
+    const content: Record<string, unknown>[] = [{ type: 'text', text }];
+    for (const frame of frames) {
+        content.push({
+            type: 'image',
+            source: { type: 'base64', media_type: frame.mimeType, data: frame.base64 },
+        });
+    }
+
+    try {
+        const res = await client.messages.create({
+            model,
+            max_tokens: 1024,
+            system: 'Rank video frames for engineering documentation value.',
+            tools: [FRAME_RANKING_TOOL],
+            tool_choice: { type: 'tool', name: FRAME_RANKING_TOOL.name },
+            messages: [{ role: 'user', content: content as never }],
+        });
+        const block = res.content.find(contentBlock => contentBlock.type === 'tool_use');
+        const rankings = block && block.type === 'tool_use' ? parseFrameRankingInput(block.input) : [];
+        const validIds = new Set(frames.map(frame => frame.id));
+        return {
+            rankings: rankings.filter(ranking => validIds.has(ranking.id)),
+            inputTokens: res.usage?.input_tokens ?? 0,
+            outputTokens: res.usage?.output_tokens ?? 0,
+            model,
+        };
+    } catch (e) {
+        const status = (e as { status?: number }).status ?? 0;
+        const retryable = status === 429 || status === 529 || status >= 500;
+        throw new AnthropicError(
+            (e as Error).message ?? 'Anthropic frame ranking failed',
+            { code: 'ANTHROPIC_FAIL', status, retryable },
+        );
+    }
 }
 
 function buildScoreMessage(moments: CandidateMoment[]): string {
