@@ -113,10 +113,15 @@ export async function analyzeVideo(
     durationMs: number,
     options: AnalyzeVideoOptions,
 ): Promise<VisualCandidate[]> {
-    const sampleCount = Math.max(2, Math.floor(durationMs / SAMPLE_INTERVAL_MS));
+    // Cap samples at 2× candidateLimit so a 60s video doesn't make 60 native calls.
+    // Spread timestamps evenly across the full duration instead of always at 1s intervals.
+    const maxSamples = Math.max(2, options.candidateLimit * 2);
+    const naiveSampleCount = Math.max(2, Math.floor(durationMs / SAMPLE_INTERVAL_MS));
+    const sampleCount = Math.min(naiveSampleCount, maxSamples);
+    const intervalMs = durationMs / sampleCount;
     const frames: SampledFrame[] = [];
     for (let i = 0; i < sampleCount; i += 1) {
-        const sampled = await sampleFrame(videoUri, i * SAMPLE_INTERVAL_MS);
+        const sampled = await sampleFrame(videoUri, Math.round(i * intervalMs));
         if (sampled) frames.push(sampled);
     }
     if (frames.length === 0) return [];
