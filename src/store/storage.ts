@@ -404,6 +404,36 @@ export const updateEntryTranscript = async (
     }
 };
 
+export const updateEntryCaption = async (
+    sessionId: string,
+    entryId: string,
+    caption: { aiCaption?: string; aiFrameCaptions?: { timestampMs: number; caption: string }[] },
+): Promise<void> => {
+    const isMedia = (entry?: SessionEntry): boolean => entry?.type === 'photo' || entry?.type === 'video';
+
+    const draft = await getCaptureDraft();
+    if (draft) {
+        const idx = draft.entries.findIndex(entry => entry.id === entryId);
+        if (idx >= 0 && isMedia(draft.entries[idx] as SessionEntry)) {
+            draft.entries[idx] = {
+                ...draft.entries[idx],
+                ...caption,
+            } as typeof draft.entries[number];
+            await saveCaptureDraft(draft);
+        }
+    }
+
+    const entries = await getEntries();
+    const idx = entries.findIndex(entry => entry.sessionId === sessionId && entry.id === entryId);
+    if (idx >= 0 && isMedia(entries[idx])) {
+        entries[idx] = {
+            ...entries[idx],
+            ...caption,
+        } as SessionEntry;
+        await saveItems(KEYS.ENTRIES, entries);
+    }
+};
+
 export const discardCaptureDraft = async (): Promise<void> => {
     try {
         const draft = await getCaptureDraft();

@@ -263,12 +263,34 @@ export default function SessionDetailScreen() {
                             />
                         )}
                         {modalMedia?.type === 'video' && (
-                            <VideoView 
-                                style={styles.fullMedia} 
-                                player={player} 
-                                allowsFullscreen={true} 
-                                allowsPictureInPicture={false} 
+                            <VideoView
+                                style={styles.fullMedia}
+                                player={player}
+                                allowsFullscreen={true}
+                                allowsPictureInPicture={false}
                             />
+                        )}
+                        {modalMedia && (
+                            <View style={styles.captionBox}>
+                                {modalMedia.aiCaption ? (
+                                    <Typography variant="body2" color="#FFFFFF" style={{ textAlign: 'center' }}>
+                                        {modalMedia.aiCaption}
+                                    </Typography>
+                                ) : (
+                                    <Typography variant="caption" color="rgba(255,255,255,0.6)" style={{ textAlign: 'center', fontStyle: 'italic' }}>
+                                        Generate a summary to caption this {modalMedia.type}.
+                                    </Typography>
+                                )}
+                                {modalMedia.type === 'video' && (modalMedia.aiFrameCaptions?.length ?? 0) > 1 && (
+                                    <View style={{ marginTop: spacing.sm, gap: 2 }}>
+                                        {modalMedia.aiFrameCaptions!.map(frame => (
+                                            <Typography key={frame.timestampMs} variant="caption" color="rgba(255,255,255,0.7)" style={{ textAlign: 'center' }}>
+                                                {`${Math.round(frame.timestampMs / 1000)}s — ${frame.caption}`}
+                                            </Typography>
+                                        ))}
+                                    </View>
+                                )}
+                            </View>
                         )}
                     </View>
                 </View>
@@ -302,4 +324,5 @@ const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
         modalHeader: { width: '100%', alignItems: 'flex-end', paddingRight: spacing.md },
         modalContent: { flex: 1, justifyContent: 'center', alignItems: 'center' },
         fullMedia: { width: '100%', height: '80%' },
+        captionBox: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, width: '100%' },
     });

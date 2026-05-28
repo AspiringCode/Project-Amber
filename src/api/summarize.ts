@@ -9,7 +9,7 @@ import { computeIdempotencyKey, hasGeneratableContent } from './summaryQueue';
 import { transcribeAudio, transcribeVideo } from './transcribe';
 import { computeFrameBudget, fuseAudioVisual } from './videoFrameSelector';
 import { analyzeVideo } from '../capture/videoAnalyzer';
-import { saveAiSummary, saveVideoAnalysis, updateEntryTranscript } from '../store/storage';
+import { saveAiSummary, saveVideoAnalysis, updateEntryCaption, updateEntryTranscript } from '../store/storage';
 import type { AiSummary, AudioEntry, MediaEntry, Session, SessionEntry, Template, VideoAnalysis } from '../types';
 import type { AudioTranscriptInput, FinalizeEntry, FinalizeReq, FrameCaption, FrameRankingInput, SummaryRes } from './types';
 
@@ -171,6 +171,16 @@ export async function requestSummary(args: RequestSummaryArgs, onProgress?: Prog
                     const existingIdx = analyses.findIndex(item => item.entryId === video.id);
                     if (existingIdx >= 0) analyses[existingIdx] = analysis; else analyses.push(analysis);
 
+                    if (analysis.selectedFrames.length > 0) {
+                        await updateEntryCaption(session.id, video.id, {
+                            aiCaption: analysis.selectedFrames[0].haikuOneLiner || undefined,
+                            aiFrameCaptions: analysis.selectedFrames.map(frame => ({
+                                timestampMs: frame.timestampMs,
+                                caption: frame.haikuOneLiner,
+                            })),
+                        });
+                    }
+
                     for (const frame of analysis.selectedFrames) {
                         const thumb = await VideoThumbnails.getThumbnailAsync(video.uri, { time: frame.timestampMs, quality: 0.8 });
                         const base64 = await imageToBase64(thumb.uri, config.limits.maxFrameDimensionPx);
@@ -186,21 +196,51 @@ export async function requestSummary(args: RequestSummaryArgs, onProgress?: Prog
                 }
                 if (analyses.length > 0) await saveVideoAnalysis(session.id, analyses);
 
-                // Include direct photo entries as images so Claude has visual context.
+                // Caption direct photo entries via Haiku, and include them as images so Claude
+                // has visual context. The Haiku one-liner doubles as the per-photo aiCaption.
                 const photos = entries.filter((entry): entry is MediaEntry => entry.type === 'photo');
+                const photoBase64 = new Map<string, string>();
+                const photoRankInputs: FrameRankingInput[] = [];
                 for (const photo of photos) {
                     try {
                         const base64 = await imageToBase64(photo.uri, config.limits.maxFrameDimensionPx ?? 1024);
-                        if (base64) {
-                            frameCaptions.push({
-                                entryId: photo.id,
-                                timestampMs: photo.timestamp,
-                                oneLiner: photo.label || 'Photo capture',
-                                base64,
-                            });
-                        }
+                        if (!base64) continue;
+                        photoBase64.set(photo.id, base64);
+                        photoRankInputs.push({
+                            id: photo.id,
+                            base64,
+                            mimeType: 'image/jpeg',
+                            priorEntryContext: photo.label || undefined,
+                        });
                     } catch {
                         // Best-effort — skip photos that can't be read.
+                    }
+                }
+
+                const photoCaptions = new Map<string, string>();
+                if (photoRankInputs.length > 0) {
+                    try {
+                        const ranked = await rankFramesApi(session.id, photoRankInputs, `${session.id}:photos`);
+                        for (const ranking of ranked.rankings) {
+                            if (ranking.oneLiner) photoCaptions.set(ranking.id, ranking.oneLiner);
+                        }
+                    } catch {
+                        // Captioning failed — fall back to labels below.
+                    }
+                }
+
+                for (const photo of photos) {
+                    const base64 = photoBase64.get(photo.id);
+                    if (!base64) continue;
+                    const caption = photoCaptions.get(photo.id) || photo.label || 'Photo capture';
+                    frameCaptions.push({
+                        entryId: photo.id,
+                        timestampMs: photo.timestamp,
+                        oneLiner: caption,
+                        base64,
+                    });
+                    if (photoCaptions.has(photo.id)) {
+                        await updateEntryCaption(session.id, photo.id, { aiCaption: caption });
                     }
                 }
             }
