@@ -25,6 +25,7 @@ type SummarySection = {
 
 type StepState = { status: 'pending' | 'started' | 'completed' | 'failed'; elapsedMs?: number };
 const STEP_KEYS: ProgressStep[] = ['transcribe', 'analyze', 'summarize'];
+const STUB_LINE = 'No matching observations captured.';
 
 function initialProgressSteps(): Record<ProgressStep, StepState> {
     return {
@@ -32,6 +33,19 @@ function initialProgressSteps(): Record<ProgressStep, StepState> {
         analyze: { status: 'pending' },
         summarize: { status: 'pending' },
     };
+}
+
+function hasUsefulSummaryLines(section: SummarySection): boolean {
+    return section.lines.some(line => line.trim() && line.trim() !== STUB_LINE);
+}
+
+function mergeAiSectionsWithFallback(aiSections: SummarySection[], fallbackSections: SummarySection[]): SummarySection[] {
+    const fallbackByTitle = new Map(fallbackSections.map(section => [section.title, section]));
+    return aiSections.map(section => {
+        if (hasUsefulSummaryLines(section)) return section;
+        const fallback = fallbackByTitle.get(section.title);
+        return fallback && hasUsefulSummaryLines(fallback) ? fallback : section;
+    });
 }
 
 export default function ExportSummaryScreen() {
@@ -138,11 +152,12 @@ export default function ExportSummaryScreen() {
     };
 
     const getRenderedSections = (): SummarySection[] => {
+        const fallbackSections = getRawFallbackSections();
         if (settings.aiEnabled && activeAiSummary?.status === 'final') {
-            return activeAiSummary.sections;
+            return mergeAiSectionsWithFallback(activeAiSummary.sections, fallbackSections);
         }
 
-        return getRawFallbackSections();
+        return fallbackSections;
     };
 
     const getFullRawText = () => {
