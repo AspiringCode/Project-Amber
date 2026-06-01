@@ -166,6 +166,14 @@ function buildUserMessage(req: FinalizeReq, missingLabels?: string[]): string {
     lines.push('');
     lines.push('Entries (chronological):');
     lines.push(formatEntriesWithOverrides(req));
+    if (req.frameCaptions?.length) {
+        lines.push('');
+        lines.push('Visual evidence frames attached below:');
+        for (const frame of req.frameCaptions) {
+            lines.push(`- Entry ${frame.entryId} frame at ${Math.round(frame.timestampMs / 1000)}s: ${frame.oneLiner || 'inspect the image directly'}`);
+        }
+        lines.push('Use these attached images as direct evidence. Do not require a Haiku score before using visible details from them.');
+    }
     lines.push('');
     lines.push('Scored candidate moments for Highlights:');
     lines.push(formatMoments(req.scoredMoments));
@@ -175,6 +183,16 @@ function buildUserMessage(req: FinalizeReq, missingLabels?: string[]): string {
         lines.push(`Your previous response did not include sections for: ${missingLabels.map(l => `"${l}"`).join(', ')}. Include them now.`);
     }
     return lines.join('\n');
+}
+
+function buildVisualRetryMessage(req: FinalizeReq): string {
+    return [
+        buildUserMessage(req),
+        '',
+        'Your previous response did not extract useful content from the visual evidence.',
+        'Inspect the attached image frames directly and fill the template fields with visible, concrete observations.',
+        `Return "${STUB_LINE}" only for fields that truly cannot be supported after inspecting the images.`,
+    ].join('\n');
 }
 
 interface ParsedSummary {
@@ -267,12 +285,12 @@ async function callAnthropic(
         const content: Record<string, unknown>[] = [{ type: 'text', text: userMessage }];
         for (const frame of req.frameCaptions ?? []) {
             content.push({
-                type: 'image',
-                source: { type: 'base64', media_type: 'image/jpeg', data: frame.base64 },
+                type: 'text',
+                text: `Attached visual evidence: entry ${frame.entryId}, frame at ${Math.round(frame.timestampMs / 1000)}s. Caption: ${frame.oneLiner || 'inspect image directly'}.`,
             });
             content.push({
-                type: 'text',
-                text: `Frame from entry ${frame.entryId} at ${Math.round(frame.timestampMs / 1000)}s: ${frame.oneLiner}`,
+                type: 'image',
+                source: { type: 'base64', media_type: 'image/jpeg', data: frame.base64 },
             });
         }
         const res = await client.messages.create({
@@ -314,7 +332,7 @@ export async function generateSummary(
     let totalInput = 0;
     let totalOutput = 0;
 
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < 3; attempt++) {
         const { parsed, inputTokens, outputTokens } = await callAnthropic(client, model, userMessage, req, maxTokens);
         totalInput += inputTokens;
         totalOutput += outputTokens;
@@ -331,8 +349,14 @@ export async function generateSummary(
 
         const got = new Set(parsed.sections.map(s => normalizeKey(s.title)));
         const missing = expectedLabels.filter(l => !got.has(normalizeKey(l)));
-        if (missing.length === 0 || attempt === 1) {
-            const cleaned = normalizeSummarySections(parsed.sections, expectedLabels);
+        const cleaned = normalizeSummarySections(parsed.sections, expectedLabels);
+        const visualEvidencePresent = (req.frameCaptions?.length ?? 0) > 0;
+        if (visualEvidencePresent && isAllStubs(cleaned) && attempt < 2) {
+            userMessage = buildVisualRetryMessage(req);
+            continue;
+        }
+
+        if (missing.length === 0 || attempt === 2) {
             const highlights = (parsed.highlights ?? [])
                 .filter(highlight => highlight.title && highlight.lines.length > 0)
                 .slice(0, 5);
