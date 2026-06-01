@@ -7,11 +7,11 @@ import { rankFrames as rankFramesApi } from './rankFrames';
 import { registerSession } from './sessions';
 import { computeIdempotencyKey, hasGeneratableContent } from './summaryQueue';
 import { transcribeAudio, transcribeVideo } from './transcribe';
-import { computeFrameBudget, fuseAudioVisual } from './videoFrameSelector';
+import { computeCoverageFrameTimes, computeFrameBudget, fuseAudioVisual } from './videoFrameSelector';
 import { analyzeVideo } from '../capture/videoAnalyzer';
 import { saveAiSummary, saveVideoAnalysis, updateEntryCaption, updateEntryTranscript } from '../store/storage';
 import type { AiSummary, AudioEntry, MediaEntry, Session, SessionEntry, Template, VideoAnalysis } from '../types';
-import type { AudioTranscriptInput, FinalizeEntry, FinalizeReq, FrameCaption, FrameRankingInput, SummaryRes } from './types';
+import type { AudioTranscriptInput, FinalizeEntry, FinalizeReq, FrameCaption, FrameRankingInput, SummaryRes, VideoTranscriptInput } from './types';
 
 export interface RequestSummaryArgs {
     session: Session;
@@ -29,11 +29,13 @@ export interface ProgressEvent {
 export type ProgressCallback = (event: ProgressEvent) => void;
 
 const summarizeTimeoutMs = 90000;
-const videoTranscriptionTimeoutMs = 20000;
+const videoTranscriptionTimeoutMs = 120000;
 const audioTranscriptionTimeoutMs = 120000;
 const videoAnalysisTimeoutMs = 15000;
 const frameRankingTimeoutMs = 20000;
 const frameEncodingTimeoutMs = 8000;
+const coverageFrameMaxDimensionPx = 768;
+const frameCaptionDuplicateWindowMs = 750;
 
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -95,6 +97,19 @@ async function createBasicVideoFrameCaption(
         console.warn('Basic video frame extraction failed.', error);
         return null;
     }
+}
+
+function pushUniqueFrameCaption(
+    frameCaptions: FrameCaption[],
+    caption: FrameCaption | null,
+    duplicateWindowMs = frameCaptionDuplicateWindowMs,
+): void {
+    if (!caption) return;
+    const duplicate = frameCaptions.some(existing =>
+        existing.entryId === caption.entryId
+        && Math.abs(existing.timestampMs - caption.timestampMs) <= duplicateWindowMs,
+    );
+    if (!duplicate) frameCaptions.push(caption);
 }
 
 async function postSummary(
@@ -182,6 +197,7 @@ export async function requestSummary(args: RequestSummaryArgs, onProgress?: Prog
         }
 
         const frameCaptions: FrameCaption[] = [];
+        const videoTranscripts: VideoTranscriptInput[] = [];
         const analyses: VideoAnalysis[] = [...(session.videoAnalysis ?? [])];
 
         onProgress?.({ step: 'analyze', status: 'started' });
@@ -202,8 +218,16 @@ export async function requestSummary(args: RequestSummaryArgs, onProgress?: Prog
             if (config.features.visionEnabled) {
                 const videos = entries.filter((entry): entry is MediaEntry => entry.type === 'video');
                 for (const video of videos) {
-                    const basicFrame = await createBasicVideoFrameCaption(video, 0, config.limits.maxFrameDimensionPx);
-                    if (basicFrame) frameCaptions.push(basicFrame);
+                    const durationMs = video.durationMs ?? 15000;
+                    const coverageFrameTimes = computeCoverageFrameTimes(durationMs);
+                    for (const timestampMs of coverageFrameTimes) {
+                        const frame = await createBasicVideoFrameCaption(
+                            video,
+                            timestampMs,
+                            Math.min(config.limits.maxFrameDimensionPx, coverageFrameMaxDimensionPx),
+                        );
+                        pushUniqueFrameCaption(frameCaptions, frame);
+                    }
 
                     try {
                         let audioMoments = session.candidateMoments ?? [];
@@ -214,13 +238,19 @@ export async function requestSummary(args: RequestSummaryArgs, onProgress?: Prog
                                     videoTranscriptionTimeoutMs,
                                     'Video transcription',
                                 );
+                                if (transcript.transcript.trim()) {
+                                    videoTranscripts.push({
+                                        entryId: video.id,
+                                        transcript: transcript.transcript,
+                                        durationMs: transcript.durationMs,
+                                    });
+                                }
                                 audioMoments = transcript.scoredMoments;
                             } catch {
                                 audioMoments = session.candidateMoments ?? [];
                             }
                         }
 
-                        const durationMs = video.durationMs ?? 15000;
                         const budget = computeFrameBudget(durationMs, config.limits);
                         const visualCandidates = await withTimeout(
                             analyzeVideo(video.uri, durationMs, {
@@ -315,7 +345,7 @@ export async function requestSummary(args: RequestSummaryArgs, onProgress?: Prog
                                 'Selected frame encoding',
                             );
                             if (base64) {
-                                frameCaptions.push({
+                                pushUniqueFrameCaption(frameCaptions, {
                                     entryId: video.id,
                                     timestampMs: frame.timestampMs,
                                     oneLiner: frame.haikuOneLiner,
@@ -364,7 +394,7 @@ export async function requestSummary(args: RequestSummaryArgs, onProgress?: Prog
             for (const photo of photos) {
                 const base64 = photoBase64.get(photo.id);
                 if (!base64) continue;
-                frameCaptions.push({
+                pushUniqueFrameCaption(frameCaptions, {
                     entryId: photo.id,
                     timestampMs: photo.timestamp,
                     oneLiner: photo.label || 'Photo capture',
@@ -391,6 +421,7 @@ export async function requestSummary(args: RequestSummaryArgs, onProgress?: Prog
                 scoredMoments: session.candidateMoments,
                 frameCaptions: frameCaptions.length > 0 ? frameCaptions : undefined,
                 audioTranscripts: audioTranscripts.length > 0 ? audioTranscripts : undefined,
+                videoTranscripts: videoTranscripts.length > 0 ? videoTranscripts : undefined,
             };
 
             let response: SummaryRes;

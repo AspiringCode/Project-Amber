@@ -11,6 +11,8 @@ RULES
 - Highlight titles should be concrete, such as "Key Result", "Decision", "Problem", or "Next Step". Highlight lines must still draw only from the supplied evidence and moments.
 - Image frames are first-class evidence. If the session contains only video/photo evidence, inspect the images and write useful observations from visible content instead of returning only stubs.
 - Each image is accompanied by a one-line caption and timestamp. Use the image itself as evidence even if the caption is generic, such as "Video Capture."
+- Video transcripts are first-class spoken evidence. Use important spoken details from the full transcript even when they are not tied to a highlighted frame.
+- For pitch or slide-presentation videos, cover the distinct visible slides/sections and the spoken content across the timeline; do not summarize only one slide when multiple frames/transcript sections are supplied.
 - For generic templates, map visual observations into the closest field: objectives/hypotheses can describe the visible activity/context; changes/observations/results can describe visible components, measurements, setup changes, or outcomes.
 - You MUST respond by calling the `emit_summary` tool. Do not include any other text.
 

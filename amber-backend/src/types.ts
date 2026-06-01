@@ -131,6 +131,7 @@ export interface FinalizeReq {
     scoredMoments?: CandidateMoment[];
     frameCaptions?: FrameCaption[];
     audioTranscripts?: AudioTranscriptInput[];
+    videoTranscripts?: VideoTranscriptInput[];
 }
 
 export interface SummaryRes {
@@ -203,6 +204,12 @@ export interface FrameCaption {
 export interface AudioTranscriptInput {
     entryId: string;
     transcript: string;
+}
+
+export interface VideoTranscriptInput {
+    entryId: string;
+    transcript: string;
+    durationMs?: number;
 }
 
 // Token allowlist value shape (KV TOKENS namespace)

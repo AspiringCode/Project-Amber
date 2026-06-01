@@ -58,5 +58,5 @@ export async function transcribeAudio(fileUri: string, mimeType = 'audio/mp4'): 
 }
 
 export async function transcribeVideo(fileUri: string, mimeType = 'video/mp4'): Promise<TranscribeVideoRes> {
-    return readJsonOrThrow<TranscribeVideoRes>(await postFile('/v1/transcribe-video', fileUri, mimeType, 90000));
+    return readJsonOrThrow<TranscribeVideoRes>(await postFile('/v1/transcribe-video', fileUri, mimeType, 120000));
 }

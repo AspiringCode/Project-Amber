@@ -135,6 +135,19 @@ function formatEntriesWithOverrides(req: FinalizeReq): string {
     return formatEntries(entries);
 }
 
+function formatVideoTranscripts(req: FinalizeReq): string {
+    const transcripts = req.videoTranscripts ?? [];
+    if (transcripts.length === 0) return '';
+
+    return transcripts.map(item => {
+        const duration = typeof item.durationMs === 'number'
+            ? ` duration=${Math.round(item.durationMs / 1000)}s`
+            : '';
+        const text = item.transcript.trim().slice(0, 16000);
+        return `Video entry ${item.entryId}${duration} transcript:\n${text}`;
+    }).join('\n\n');
+}
+
 function formatMoments(moments?: CandidateMoment[], maxMoments = 8): string {
     const scored = (moments ?? [])
         .filter(moment => typeof moment.score === 'number')
@@ -166,6 +179,13 @@ function buildUserMessage(req: FinalizeReq, missingLabels?: string[]): string {
     lines.push('');
     lines.push('Entries (chronological):');
     lines.push(formatEntriesWithOverrides(req));
+    const videoTranscriptBlock = formatVideoTranscripts(req);
+    if (videoTranscriptBlock) {
+        lines.push('');
+        lines.push('Video transcripts (first-class spoken evidence):');
+        lines.push(videoTranscriptBlock);
+        lines.push('Use spoken video transcript details even when the matching slide/frame is visually plain or not selected as a highlight.');
+    }
     if (req.frameCaptions?.length) {
         lines.push('');
         lines.push('Visual evidence frames attached below:');
@@ -173,6 +193,7 @@ function buildUserMessage(req: FinalizeReq, missingLabels?: string[]): string {
             lines.push(`- Entry ${frame.entryId} frame at ${Math.round(frame.timestampMs / 1000)}s: ${frame.oneLiner || 'inspect the image directly'}`);
         }
         lines.push('Use these attached images as direct evidence. Do not require a Haiku score before using visible details from them.');
+        lines.push('For pitch or slide-presentation videos, cover the distinct visible slides/sections across the timeline rather than focusing only on the single strongest frame.');
     }
     lines.push('');
     lines.push('Scored candidate moments for Highlights:');
@@ -191,6 +212,7 @@ function buildVisualRetryMessage(req: FinalizeReq): string {
         '',
         'Your previous response did not extract useful content from the visual evidence.',
         'Inspect the attached image frames directly and fill the template fields with visible, concrete observations.',
+        'If this is a pitch or slide-presentation video, use the video transcript and the distributed timeline frames together so every visible section with supported spoken content is represented.',
         `Return "${STUB_LINE}" only for fields that truly cannot be supported after inspecting the images.`,
     ].join('\n');
 }

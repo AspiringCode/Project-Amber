@@ -222,7 +222,27 @@ export function isFinalizeReq(value: unknown): value is FinalizeReq {
             && FIELD_TYPES.has(String(f.type));
     });
 
-    return entriesValid && fieldsValid;
+    const audioTranscriptsValid = v.audioTranscripts === undefined || (
+        Array.isArray(v.audioTranscripts)
+        && v.audioTranscripts.every(item => {
+            if (!item || typeof item !== 'object') return false;
+            const t = item as unknown as Record<string, unknown>;
+            return isNonEmptyString(t.entryId) && typeof t.transcript === 'string';
+        })
+    );
+
+    const videoTranscriptsValid = v.videoTranscripts === undefined || (
+        Array.isArray(v.videoTranscripts)
+        && v.videoTranscripts.every(item => {
+            if (!item || typeof item !== 'object') return false;
+            const t = item as unknown as Record<string, unknown>;
+            return isNonEmptyString(t.entryId)
+                && typeof t.transcript === 'string'
+                && (t.durationMs === undefined || typeof t.durationMs === 'number');
+        })
+    );
+
+    return entriesValid && fieldsValid && audioTranscriptsValid && videoTranscriptsValid;
 }
 
 export function isStartSessionReq(value: unknown): value is StartSessionReq {

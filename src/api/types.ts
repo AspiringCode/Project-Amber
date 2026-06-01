@@ -163,6 +163,12 @@ export interface AudioTranscriptInput {
     transcript: string;
 }
 
+export interface VideoTranscriptInput {
+    entryId: string;
+    transcript: string;
+    durationMs?: number;
+}
+
 export interface DraftSummaryReq {
     entries: FinalizeEntry[];
     scoredMoments?: CandidateMoment[];
@@ -186,6 +192,7 @@ export interface FinalizeReq {
     scoredMoments?: CandidateMoment[];
     frameCaptions?: FrameCaption[];
     audioTranscripts?: AudioTranscriptInput[];
+    videoTranscripts?: VideoTranscriptInput[];
 }
 
 export interface SummaryRes {

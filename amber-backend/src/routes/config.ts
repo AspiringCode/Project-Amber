@@ -30,7 +30,7 @@ const FALLBACK: BackendConfig = {
         draftSummaryMaxTokens: 600,
         maxAudioFileBytes: 25_000_000,
         maxVideoFileBytes: 80_000_000,
-        maxVideoDurationForTranscribe: 180,
+        maxVideoDurationForTranscribe: 600,
         framesPerVideoBase: 3,
         framesPerVideoSlotMinutes: 15,
         candidateFramesPerVideo: 10,
