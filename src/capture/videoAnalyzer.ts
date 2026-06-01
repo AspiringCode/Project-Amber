@@ -43,6 +43,7 @@ export interface AnalyzeVideoOptions {
 
 const SAMPLE_INTERVAL_MS = 1000;
 const DOWNSCALE_WIDTH = 96;
+const MAX_SAMPLES_PER_VIDEO = 8;
 
 let TextRecognition: { recognize: (uri: string) => Promise<{ text?: string }> } | null = null;
 try {
@@ -113,9 +114,10 @@ export async function analyzeVideo(
     durationMs: number,
     options: AnalyzeVideoOptions,
 ): Promise<VisualCandidate[]> {
-    // Cap samples at 2× candidateLimit so a 60s video doesn't make 60 native calls.
+    // Cap samples aggressively because each sample triggers native thumbnail,
+    // image manipulation, JPEG decode, and optional OCR work on a phone.
     // Spread timestamps evenly across the full duration instead of always at 1s intervals.
-    const maxSamples = Math.max(2, options.candidateLimit * 2);
+    const maxSamples = Math.max(2, Math.min(options.candidateLimit, MAX_SAMPLES_PER_VIDEO));
     const naiveSampleCount = Math.max(2, Math.floor(durationMs / SAMPLE_INTERVAL_MS));
     const sampleCount = Math.min(naiveSampleCount, maxSamples);
     const intervalMs = durationMs / sampleCount;

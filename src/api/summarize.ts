@@ -29,6 +29,25 @@ export interface ProgressEvent {
 export type ProgressCallback = (event: ProgressEvent) => void;
 
 const summarizeTimeoutMs = 90000;
+const videoTranscriptionTimeoutMs = 20000;
+const audioTranscriptionTimeoutMs = 120000;
+const videoAnalysisTimeoutMs = 15000;
+const frameRankingTimeoutMs = 20000;
+const frameEncodingTimeoutMs = 8000;
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+        return await Promise.race([
+            promise,
+            new Promise<T>((_, reject) => {
+                timer = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
+            }),
+        ]);
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+}
 
 function toFinalizeEntry(entry: SessionEntry): FinalizeEntry {
     const base: FinalizeEntry = { id: entry.id, type: entry.type, timestamp: entry.timestamp };
@@ -45,6 +64,37 @@ async function imageToBase64(uri: string, width: number): Promise<string | null>
         { base64: true, format: ImageManipulator.SaveFormat.JPEG, compress: 0.85 },
     );
     return resized.base64 ?? null;
+}
+
+async function createBasicVideoFrameCaption(
+    video: MediaEntry,
+    timestampMs: number,
+    maxFrameDimensionPx: number,
+): Promise<FrameCaption | null> {
+    try {
+        const thumbUri = timestampMs === 0 && video.thumbnailUri
+            ? video.thumbnailUri
+            : (await withTimeout(
+                VideoThumbnails.getThumbnailAsync(video.uri, { time: timestampMs, quality: 0.65 }),
+                frameEncodingTimeoutMs,
+                'Basic video thumbnail',
+            )).uri;
+        const base64 = await withTimeout(
+            imageToBase64(thumbUri, maxFrameDimensionPx),
+            frameEncodingTimeoutMs,
+            'Basic video frame encoding',
+        );
+        if (!base64) return null;
+        return {
+            entryId: video.id,
+            timestampMs,
+            oneLiner: video.label || 'Video frame',
+            base64,
+        };
+    } catch (error) {
+        console.warn('Basic video frame extraction failed.', error);
+        return null;
+    }
 }
 
 async function postSummary(
@@ -101,10 +151,28 @@ export async function requestSummary(args: RequestSummaryArgs, onProgress?: Prog
                         audioTranscripts.push({ entryId: audio.id, transcript: audio.transcript });
                         continue;
                     }
-                    if (!audio.uri) continue;
-                    const result = await transcribeAudio(audio.uri, 'audio/mp4');
-                    await updateEntryTranscript(session.id, audio.id, result.transcript, 'complete');
-                    audioTranscripts.push({ entryId: audio.id, transcript: result.transcript });
+                    if (!audio.uri) {
+                        if (audio.transcript) audioTranscripts.push({ entryId: audio.id, transcript: audio.transcript });
+                        continue;
+                    }
+                    try {
+                        const result = await withTimeout(
+                            transcribeAudio(audio.uri, 'audio/mp4'),
+                            audioTranscriptionTimeoutMs,
+                            'Audio transcription',
+                        );
+                        await updateEntryTranscript(session.id, audio.id, result.transcript, 'complete');
+                        audioTranscripts.push({ entryId: audio.id, transcript: result.transcript });
+                    } catch (error) {
+                        if (audio.transcript) {
+                            await updateEntryTranscript(session.id, audio.id, audio.transcript, 'failed');
+                            audioTranscripts.push({ entryId: audio.id, transcript: audio.transcript });
+                            console.warn('Audio transcription failed; using captured native transcript.', error);
+                            continue;
+                        }
+                        await updateEntryTranscript(session.id, audio.id, '', 'failed');
+                        console.warn('Audio transcription failed with no fallback transcript.', error);
+                    }
                 }
             }
             onProgress?.({ step: 'transcribe', status: 'completed', elapsedMs: Date.now() - transcribeStart });
@@ -134,11 +202,18 @@ export async function requestSummary(args: RequestSummaryArgs, onProgress?: Prog
             if (config.features.visionEnabled) {
                 const videos = entries.filter((entry): entry is MediaEntry => entry.type === 'video');
                 for (const video of videos) {
+                    const basicFrame = await createBasicVideoFrameCaption(video, 0, config.limits.maxFrameDimensionPx);
+                    if (basicFrame) frameCaptions.push(basicFrame);
+
                     try {
                         let audioMoments = session.candidateMoments ?? [];
                         if (config.features.deepgramEnabled) {
                             try {
-                                const transcript = await transcribeVideo(video.uri, 'video/mp4');
+                                const transcript = await withTimeout(
+                                    transcribeVideo(video.uri, 'video/mp4'),
+                                    videoTranscriptionTimeoutMs,
+                                    'Video transcription',
+                                );
                                 audioMoments = transcript.scoredMoments;
                             } catch {
                                 audioMoments = session.candidateMoments ?? [];
@@ -147,18 +222,26 @@ export async function requestSummary(args: RequestSummaryArgs, onProgress?: Prog
 
                         const durationMs = video.durationMs ?? 15000;
                         const budget = computeFrameBudget(durationMs, config.limits);
-                        const visualCandidates = await analyzeVideo(video.uri, durationMs, {
-                            weights: config.visualWeights,
-                            candidateLimit: budget.candidateCount,
-                            dedupChiSquaredThreshold: 0.05,
-                        });
+                        const visualCandidates = await withTimeout(
+                            analyzeVideo(video.uri, durationMs, {
+                                weights: config.visualWeights,
+                                candidateLimit: budget.candidateCount,
+                                dedupChiSquaredThreshold: 0.05,
+                            }),
+                            videoAnalysisTimeoutMs,
+                            'Video frame analysis',
+                        );
                         const fused = fuseAudioVisual(visualCandidates, audioMoments, config.fusionWeights)
                             .sort((a, b) => b.score - a.score)
                             .slice(0, budget.candidateCount);
 
                         const rankInputs: FrameRankingInput[] = [];
                         for (const candidate of fused) {
-                            const base64 = await imageToBase64(candidate.thumbnailUri, 512);
+                            const base64 = await withTimeout(
+                                imageToBase64(candidate.thumbnailUri, 512),
+                                frameEncodingTimeoutMs,
+                                'Frame encoding',
+                            );
                             if (!base64) continue;
                             const overlap = audioMoments.find(moment =>
                                 (moment.startMs ?? 0) <= candidate.timestampMs + 1500
@@ -174,7 +257,11 @@ export async function requestSummary(args: RequestSummaryArgs, onProgress?: Prog
                         }
 
                         let rankings = rankInputs.length
-                            ? (await rankFramesApi(session.id, rankInputs, `${session.id}:${video.id}`)).rankings
+                            ? (await withTimeout(
+                                rankFramesApi(session.id, rankInputs, `${session.id}:${video.id}`),
+                                frameRankingTimeoutMs,
+                                'Frame ranking',
+                            )).rankings
                             : [];
                         if (rankings.length === 0 && fused.length > 0) {
                             rankings = fused.slice(0, budget.K).map(candidate => ({
@@ -217,8 +304,16 @@ export async function requestSummary(args: RequestSummaryArgs, onProgress?: Prog
                         }
 
                         for (const frame of analysis.selectedFrames) {
-                            const thumb = await VideoThumbnails.getThumbnailAsync(video.uri, { time: frame.timestampMs, quality: 0.8 });
-                            const base64 = await imageToBase64(thumb.uri, config.limits.maxFrameDimensionPx);
+                            const thumb = await withTimeout(
+                                VideoThumbnails.getThumbnailAsync(video.uri, { time: frame.timestampMs, quality: 0.8 }),
+                                frameEncodingTimeoutMs,
+                                'Selected frame thumbnail',
+                            );
+                            const base64 = await withTimeout(
+                                imageToBase64(thumb.uri, config.limits.maxFrameDimensionPx),
+                                frameEncodingTimeoutMs,
+                                'Selected frame encoding',
+                            );
                             if (base64) {
                                 frameCaptions.push({
                                     entryId: video.id,
@@ -249,7 +344,11 @@ export async function requestSummary(args: RequestSummaryArgs, onProgress?: Prog
 
                 if (photoRankInputs.length > 0) {
                     try {
-                        const ranked = await rankFramesApi(session.id, photoRankInputs, `${session.id}:photos`);
+                        const ranked = await withTimeout(
+                            rankFramesApi(session.id, photoRankInputs, `${session.id}:photos`),
+                            frameRankingTimeoutMs,
+                            'Photo ranking',
+                        );
                         for (const ranking of ranked.rankings) {
                             if (ranking.oneLiner) {
                                 await updateEntryCaption(session.id, ranking.id, { aiCaption: ranking.oneLiner });

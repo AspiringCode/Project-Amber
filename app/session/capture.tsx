@@ -520,7 +520,7 @@ export default function SessionCaptureScreen() {
                         uri,
                         timestamp: Date.now(),
                         label: 'Voice Note',
-                        transcript: deepgramAvailable ? undefined : (eagerTranscript || undefined),
+                        transcript: eagerTranscript || undefined,
                         transcriptionStatus: deepgramAvailable ? 'pending' : undefined,
                     };
                     await addEntry(entry);

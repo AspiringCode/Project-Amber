@@ -4,7 +4,14 @@ import { BackendNotConfiguredError, resolveAuth } from './config';
 import { ApiError } from './client';
 import type { ApiErrorBody, TranscribeAudioRes, TranscribeVideoRes } from './types';
 
-async function postFile(path: string, fileUri: string, mimeType: string): Promise<Response> {
+const defaultUploadTimeoutMs = 120000;
+
+async function postFile(
+    path: string,
+    fileUri: string,
+    mimeType: string,
+    timeoutMs = defaultUploadTimeoutMs,
+): Promise<Response> {
     const { url, token } = await resolveAuth();
     if (!url || !token) throw new BackendNotConfiguredError('Backend URL or token is not configured.');
     const info = await FileSystem.getInfoAsync(fileUri);
@@ -17,11 +24,23 @@ async function postFile(path: string, fileUri: string, mimeType: string): Promis
         name: fileUri.split('/').pop() ?? 'upload',
     } as never);
 
-    return fetch(`${url}${path}`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-        body: form,
-    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        return await fetch(`${url}${path}`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}` },
+            body: form,
+            signal: controller.signal,
+        });
+    } catch (error) {
+        if (error instanceof Error && error.name === 'AbortError') {
+            throw new Error(`Transcription upload timed out after ${Math.round(timeoutMs / 1000)}s.`);
+        }
+        throw error;
+    } finally {
+        clearTimeout(timer);
+    }
 }
 
 async function readJsonOrThrow<T>(res: Response): Promise<T> {
@@ -39,5 +58,5 @@ export async function transcribeAudio(fileUri: string, mimeType = 'audio/mp4'): 
 }
 
 export async function transcribeVideo(fileUri: string, mimeType = 'video/mp4'): Promise<TranscribeVideoRes> {
-    return readJsonOrThrow<TranscribeVideoRes>(await postFile('/v1/transcribe-video', fileUri, mimeType));
+    return readJsonOrThrow<TranscribeVideoRes>(await postFile('/v1/transcribe-video', fileUri, mimeType, 90000));
 }
