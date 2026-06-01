@@ -255,6 +255,7 @@ export default function SessionDetailScreen() {
                     </SafeAreaView>
                     
                     <View style={styles.modalContent}>
+                        <View style={styles.modalMediaFrame}>
                         {modalMedia?.type === 'photo' && (
                             <Image 
                                 source={{ uri: modalMedia.uri }} 
@@ -270,8 +271,13 @@ export default function SessionDetailScreen() {
                                 allowsPictureInPicture={false}
                             />
                         )}
+                        </View>
                         {modalMedia && (
-                            <View style={styles.captionBox}>
+                            <ScrollView
+                                style={styles.captionScroll}
+                                contentContainerStyle={styles.captionBox}
+                                showsVerticalScrollIndicator
+                            >
                                 {modalMedia.aiCaption ? (
                                     <Typography variant="body2" color="#FFFFFF" style={{ textAlign: 'center' }}>
                                         {modalMedia.aiCaption}
@@ -290,7 +296,7 @@ export default function SessionDetailScreen() {
                                         ))}
                                     </View>
                                 )}
-                            </View>
+                            </ScrollView>
                         )}
                     </View>
                 </View>
@@ -322,7 +328,9 @@ const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
         emptyState: { padding: spacing.xl, alignItems: 'center' },
         modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.95)' },
         modalHeader: { width: '100%', alignItems: 'flex-end', paddingRight: spacing.md },
-        modalContent: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-        fullMedia: { width: '100%', height: '80%' },
-        captionBox: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, width: '100%' },
+        modalContent: { flex: 1, alignItems: 'center' },
+        modalMediaFrame: { width: '100%', height: '58%', justifyContent: 'center', alignItems: 'center' },
+        fullMedia: { width: '100%', height: '100%' },
+        captionScroll: { width: '100%', flex: 1 },
+        captionBox: { paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.xl, width: '100%' },
     });

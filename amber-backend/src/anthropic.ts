@@ -148,6 +148,12 @@ function formatVideoTranscripts(req: FinalizeReq): string {
     }).join('\n\n');
 }
 
+function isCompetitionLogTemplate(req: FinalizeReq): boolean {
+    if (req.templateId === 't-1' || req.templateId === 'competition-log') return true;
+    const labels = new Set(req.templateFields.map(field => normalizeKey(field.label)));
+    return labels.has('objective') && labels.has('changes made') && labels.has('results');
+}
+
 function formatMoments(moments?: CandidateMoment[], maxMoments = 8): string {
     const scored = (moments ?? [])
         .filter(moment => typeof moment.score === 'number')
@@ -175,6 +181,13 @@ function buildUserMessage(req: FinalizeReq, missingLabels?: string[]): string {
     lines.push(`Template fields (use these EXACT labels as section titles):`);
     for (const f of req.templateFields) {
         lines.push(`  - "${f.label}" (${f.type})`);
+    }
+    if (isCompetitionLogTemplate(req)) {
+        lines.push('');
+        lines.push('Competition Log output instructions:');
+        lines.push('- Do not over-compress rich competition sessions. When substantial video/transcript evidence is present, use 5-10 bullets for major fields such as Objective, Changes Made, and Results.');
+        lines.push('- The Objective field should be a comprehensive review of the session purpose, visible progression, and major spoken points, not a one-line caption of a single frame.');
+        lines.push('- Cover the distinct visible slides/sections and spoken content across the timeline when the evidence is a pitch or slide-presentation video.');
     }
     lines.push('');
     lines.push('Entries (chronological):');
@@ -264,6 +277,7 @@ function normalizeKey(value: string): string {
 function normalizeSummarySections(
     sections: { title: string; lines: string[] }[],
     expectedLabels: string[],
+    lineCap: number,
 ): { title: string; lines: string[] }[] {
     // Map normalized-key -> canonical label, so 'changes made', 'Changes  Made',
     // and 'CHANGES MADE' all resolve back to whatever the template registered.
@@ -280,7 +294,7 @@ function normalizeSummarySections(
         const lines = section.lines
             .map(line => line.trim())
             .filter(Boolean)
-            .slice(0, 8);
+            .slice(0, lineCap);
 
         byCanonical.set(canonical, lines.length ? lines : [STUB_LINE]);
     }
@@ -349,6 +363,7 @@ export async function generateSummary(
     const model = config.models.summary;
     const maxTokens = config.limits.maxTokensSummary;
     const expectedLabels = req.templateFields.map(f => f.label);
+    const lineCap = isCompetitionLogTemplate(req) ? 12 : 8;
 
     let userMessage = buildUserMessage(req);
     let totalInput = 0;
@@ -371,7 +386,7 @@ export async function generateSummary(
 
         const got = new Set(parsed.sections.map(s => normalizeKey(s.title)));
         const missing = expectedLabels.filter(l => !got.has(normalizeKey(l)));
-        const cleaned = normalizeSummarySections(parsed.sections, expectedLabels);
+        const cleaned = normalizeSummarySections(parsed.sections, expectedLabels, lineCap);
         const visualEvidencePresent = (req.frameCaptions?.length ?? 0) > 0;
         if (visualEvidencePresent && isAllStubs(cleaned) && attempt < 2) {
             userMessage = buildVisualRetryMessage(req);

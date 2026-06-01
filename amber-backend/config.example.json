@@ -13,7 +13,7 @@
     "deepgramEnabled": true
   },
   "limits": {
-    "maxTokensSummary": 1200,
+    "maxTokensSummary": 4000,
     "rateLimitPerTokenPerHour": 60,
     "maxMomentsPerScoreCall": 30,
     "minMomentsForBatch": 3,

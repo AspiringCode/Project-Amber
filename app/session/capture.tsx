@@ -38,6 +38,7 @@ import {
     SessionEntry,
     updateEntryTranscript,
 } from '../../src/store/storage';
+import { persistCapturedMediaFile } from '../../src/store/mediaPersistence';
 import { radius, spacing } from '../../src/styles/theme';
 
 type SpeechRecognitionModule = {
@@ -393,10 +394,11 @@ export default function SessionCaptureScreen() {
                 const { uri: thumbUri } = await VideoThumbnails.getThumbnailAsync(uri, {
                     time: frameTimes[i],
                 });
+                const persistentThumbUri = await persistCapturedMediaFile(thumbUri, 'video-frame', '.jpg');
                 await addEntry({
                     id: `e-${Date.now()}-frame-${i + 1}`,
                     type: 'photo',
-                    uri: thumbUri,
+                    uri: persistentThumbUri,
                     timestamp: Date.now() + i,
                     label: `Frame ${i + 1}/5`,
                 });
@@ -411,10 +413,17 @@ export default function SessionCaptureScreen() {
 
     const saveFullMedia = async (asset: ImagePicker.ImagePickerAsset, label: string) => {
         let thumbUri = undefined;
+        const mediaType = asset.type === 'video' ? 'video' : 'photo';
+        const persistentUri = await persistCapturedMediaFile(
+            asset.uri,
+            mediaType,
+            mediaType === 'video' ? '.mp4' : '.jpg',
+        );
+
         if (asset.type === 'video') {
             try {
                 const result = await VideoThumbnails.getThumbnailAsync(asset.uri, { time: 0 });
-                thumbUri = result.uri;
+                thumbUri = await persistCapturedMediaFile(result.uri, 'video-thumbnail', '.jpg');
             } catch (e) {
                 console.warn('Could not generate full video thumbnail', e);
             }
@@ -422,8 +431,8 @@ export default function SessionCaptureScreen() {
 
         const entry: DraftSessionEntry = {
             id: `e-${Date.now()}`,
-            type: asset.type === 'video' ? 'video' : 'photo',
-            uri: asset.uri,
+            type: mediaType,
+            uri: persistentUri,
             thumbnailUri: thumbUri,
             durationMs: asset.duration ?? undefined,
             timestamp: Date.now(),
@@ -504,6 +513,7 @@ export default function SessionCaptureScreen() {
 
                 const uri = audioRecorder.uri;
                 if (uri) {
+                    const persistentUri = await persistCapturedMediaFile(uri, 'audio-note', '.m4a');
                     const aiEnabled = settings.aiEnabled;
                     const deepgramAvailable = aiEnabled;
                     let eagerTranscript = transcriptRef.current.trim();
@@ -517,7 +527,7 @@ export default function SessionCaptureScreen() {
                     const entry: DraftSessionEntry = {
                         id: entryId,
                         type: 'audio',
-                        uri,
+                        uri: persistentUri,
                         timestamp: Date.now(),
                         label: 'Voice Note',
                         transcript: eagerTranscript || undefined,
@@ -530,7 +540,7 @@ export default function SessionCaptureScreen() {
                         void (async () => {
                             try {
                                 const { transcribeAudio } = await import('../../src/api/transcribe');
-                                const result = await transcribeAudio(uri, 'audio/mp4');
+                                const result = await transcribeAudio(persistentUri, 'audio/mp4');
                                 await updateEntryTranscript(draftSessionId, entryId, result.transcript || '', 'complete');
                                 setEntries(prev => prev.map(item => item.id === entryId && item.type === 'audio'
                                     ? { ...item, transcript: result.transcript || undefined, transcriptionStatus: 'complete' }

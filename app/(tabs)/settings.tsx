@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import { CheckCircle2, Database, KeyRound, ListTree, LogOut, Moon, Plus, ShieldCheck, Sparkles, Sun, Trash2, Video, XCircle } from 'lucide-react-native';
@@ -159,7 +159,12 @@ export default function SettingsScreen() {
 
     return (
         <SafeAreaView style={styles.safeArea}>
-            <View style={styles.container}>
+            <ScrollView
+                style={styles.scroll}
+                contentContainerStyle={styles.container}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator
+            >
                 <Typography variant="h2" style={{ marginBottom: spacing.sm }}>App Settings</Typography>
 
                 <Card style={styles.settingCard}>
@@ -370,8 +375,6 @@ export default function SettingsScreen() {
                     </View>
                 </Card>
 
-                <View style={{ flex: 1 }} />
-
                 <Button
                     title="Log Out"
                     icon={<LogOut size={20} color={colors.danger} />}
@@ -379,7 +382,7 @@ export default function SettingsScreen() {
                     onPress={handleLogout}
                     style={{ alignSelf: 'center', marginBottom: spacing.xl }}
                 />
-            </View>
+            </ScrollView>
         </SafeAreaView>
     );
 }
@@ -387,7 +390,8 @@ export default function SettingsScreen() {
 const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
     StyleSheet.create({
         safeArea: { flex: 1, backgroundColor: colors.background },
-        container: { padding: spacing.lg, gap: spacing.md, flex: 1 },
+        scroll: { flex: 1 },
+        container: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
         settingCard: { padding: spacing.md, marginBottom: spacing.sm },
         settingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
         settingIconText: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flex: 1 },
