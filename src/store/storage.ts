@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 
-import { AiSummary, AmbientRecording, AppSettings, CandidateMoment, CaptureDraft, MaterialReference, Project, Session, SessionEntry, Template, UserTemplate, VideoAnalysis } from '../types';
+import { AiSummary, AmbientRecording, AppSettings, CandidateMoment, CaptureDraft, MaterialReference, Project, SavedExport, Session, SessionEntry, Template, UserTemplate, VideoAnalysis } from '../types';
 export * from '../types';
 
 // Mock initial templates
@@ -32,6 +32,7 @@ export const KEYS = {
     MATERIALS: '@amber_materials',
     SETTINGS: '@amber_settings',
     USER_TEMPLATES: '@amber_user_templates',
+    SAVED_EXPORTS: '@amber_saved_exports',
     CAPTURE_DRAFT: '@amber_capture_draft',
     BACKEND_TOKEN: '@amber_backend_token',
     BACKEND_URL: '@amber_backend_url',
@@ -346,6 +347,23 @@ export const deleteUserTemplate = async (id: string): Promise<void> => {
     await saveItems(KEYS.USER_TEMPLATES, templates.filter(t => t.id !== id));
 };
 
+// Saved Exports
+export const getSavedExports = async (): Promise<SavedExport[]> => {
+    const exports = await getItems<SavedExport>(KEYS.SAVED_EXPORTS);
+    return exports.sort((a, b) => b.createdAt - a.createdAt);
+};
+
+export const saveSavedExport = async (exportRecord: SavedExport): Promise<void> => {
+    const exports = await getSavedExports();
+    const next = [exportRecord, ...exports.filter(item => item.id !== exportRecord.id)].slice(0, 50);
+    await saveItems(KEYS.SAVED_EXPORTS, next);
+};
+
+export const deleteSavedExport = async (id: string): Promise<void> => {
+    const exports = await getSavedExports();
+    await saveItems(KEYS.SAVED_EXPORTS, exports.filter(item => item.id !== id));
+};
+
 // Capture Draft
 export const getCaptureDraft = async (): Promise<CaptureDraft | null> => {
     try {
@@ -576,6 +594,7 @@ export const clearStoredContent = async (): Promise<void> => {
         KEYS.SESSIONS,
         KEYS.ENTRIES,
         KEYS.MATERIALS,
+        KEYS.SAVED_EXPORTS,
     ]);
 };
 

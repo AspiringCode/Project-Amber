@@ -9,6 +9,7 @@ import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
 import { Typography } from '../../src/components/Typography';
 import { buildProjectExportFileName, buildProjectExportMarkdown, SessionExportGroup } from '../../src/export/projectExport';
+import { shareSavedExport } from '../../src/export/shareSavedExport';
 import { useAppTheme } from '../../src/styles/ThemeProvider';
 import { radius, spacing } from '../../src/styles/theme';
 import {
@@ -17,6 +18,7 @@ import {
     getSessionsForProject,
     getUserTemplates,
     Project,
+    saveSavedExport,
     UserTemplate,
 } from '../../src/store/storage';
 
@@ -141,8 +143,31 @@ export default function ExportPreviewScreen() {
             const fileName = buildProjectExportFileName(project.name, template.id);
             const fileUri = `${exportDirectory}${fileName}`;
             await FileSystem.writeAsStringAsync(fileUri, previewText);
+            const exportRecord = {
+                id: `x-${Date.now()}`,
+                projectId: project.id,
+                projectName: project.name,
+                formatId: template.id,
+                formatName: template.name,
+                fileName,
+                fileUri,
+                createdAt: Date.now(),
+                sessionCount: sessionGroups.length,
+                entryCount,
+            };
+            await saveSavedExport(exportRecord);
             setSavedFileUri(fileUri);
-            Alert.alert('Export Saved', `Markdown export saved to ${fileUri}`);
+            Alert.alert(
+                'Export Saved',
+                'The export is saved in Amber. Use Share / Save to Files to put it somewhere visible.',
+                [
+                    { text: 'OK', style: 'cancel' },
+                    {
+                        text: 'Share / Save to Files',
+                        onPress: () => void shareSavedExport(exportRecord),
+                    },
+                ],
+            );
         } catch (error) {
             console.error('Failed to export project', error);
             Alert.alert('Export failed', 'Could not save this export file.');

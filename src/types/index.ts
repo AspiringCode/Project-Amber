@@ -167,6 +167,19 @@ export interface UserTemplate {
   createdAt: number;
 }
 
+export interface SavedExport {
+  id: string;
+  projectId: string;
+  projectName: string;
+  formatId: string;
+  formatName: string;
+  fileName: string;
+  fileUri: string;
+  createdAt: number;
+  sessionCount: number;
+  entryCount: number;
+}
+
 export interface MaterialReference {
   id: string;
   projectId: string;
