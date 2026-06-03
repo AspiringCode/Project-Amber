@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
+import * as FileSystem from 'expo-file-system/legacy';
 import { ArrowLeft, Send } from 'lucide-react-native';
 
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
 import { Typography } from '../../src/components/Typography';
+import { buildProjectExportFileName, buildProjectExportMarkdown, SessionExportGroup } from '../../src/export/projectExport';
 import { useAppTheme } from '../../src/styles/ThemeProvider';
 import { radius, spacing } from '../../src/styles/theme';
 import {
@@ -15,8 +17,6 @@ import {
     getSessionsForProject,
     getUserTemplates,
     Project,
-    Session,
-    SessionEntry,
     UserTemplate,
 } from '../../src/store/storage';
 
@@ -31,54 +31,6 @@ const BUILT_IN_FORMAT_TEMPLATES = [
 
 type ResolvedTemplate = UserTemplate | (typeof BUILT_IN_FORMAT_TEMPLATES)[number];
 
-type SessionWithEntries = {
-    session: Session;
-    entries: SessionEntry[];
-};
-
-function formatEntryLine(entry: SessionEntry) {
-    const time = new Date(entry.timestamp).toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-    });
-
-    if (entry.type === 'note') {
-        return `- [${time}] Note: ${entry.text}`;
-    }
-
-    if (entry.type === 'audio') {
-        return `- [${time}] Audio: ${entry.transcript ?? 'No transcript'}`;
-    }
-
-    const mediaType = entry.type === 'photo' ? 'Photo' : 'Video';
-    return `- [${time}] ${mediaType}: ${entry.label ?? 'Untitled'}`;
-}
-
-function buildPreviewText(project: Project, template: ResolvedTemplate, sessionGroups: SessionWithEntries[]) {
-    const sections = [
-        `# ${project.name}`,
-        `Export Date: ${new Date().toLocaleDateString()}`,
-        `Format: ${template.name}`,
-        `Sessions: ${sessionGroups.length}`,
-        '',
-    ];
-
-    for (const { session, entries } of sessionGroups) {
-        sections.push(`## ${session.title}`);
-        sections.push(new Date(session.createdAt).toLocaleDateString());
-        sections.push('');
-
-        for (const entry of entries) {
-            sections.push(formatEntryLine(entry));
-        }
-
-        sections.push('');
-    }
-
-    return sections.join('\n').trim();
-}
-
 export default function ExportPreviewScreen() {
     const { projectId, sessionIds, mode, templateId } = useLocalSearchParams<{
         projectId: string;
@@ -91,8 +43,10 @@ export default function ExportPreviewScreen() {
 
     const [project, setProject] = useState<Project | null>(null);
     const [template, setTemplate] = useState<ResolvedTemplate | null>(null);
-    const [sessionGroups, setSessionGroups] = useState<SessionWithEntries[]>([]);
+    const [sessionGroups, setSessionGroups] = useState<SessionExportGroup[]>([]);
     const [isLoading, setIsLoading] = useState(true);
+    const [isExporting, setIsExporting] = useState(false);
+    const [savedFileUri, setSavedFileUri] = useState<string | null>(null);
     const [statusMessage, setStatusMessage] = useState('Loading export preview...');
 
     useEffect(() => {
@@ -170,8 +124,32 @@ export default function ExportPreviewScreen() {
             return '';
         }
 
-        return buildPreviewText(project, template, sessionGroups);
+        return buildProjectExportMarkdown({ project, template, sessionGroups });
     }, [project, template, sessionGroups]);
+
+    const handleExport = async () => {
+        if (!project || !template) return;
+        if (!FileSystem.documentDirectory) {
+            Alert.alert('Export failed', 'Document storage is unavailable on this device.');
+            return;
+        }
+
+        setIsExporting(true);
+        try {
+            const exportDirectory = `${FileSystem.documentDirectory}exports/`;
+            await FileSystem.makeDirectoryAsync(exportDirectory, { intermediates: true });
+            const fileName = buildProjectExportFileName(project.name, template.id);
+            const fileUri = `${exportDirectory}${fileName}`;
+            await FileSystem.writeAsStringAsync(fileUri, previewText);
+            setSavedFileUri(fileUri);
+            Alert.alert('Export Saved', `Markdown export saved to ${fileUri}`);
+        } catch (error) {
+            console.error('Failed to export project', error);
+            Alert.alert('Export failed', 'Could not save this export file.');
+        } finally {
+            setIsExporting(false);
+        }
+    };
 
     return (
         <SafeAreaView style={styles.safeArea}>
@@ -213,6 +191,11 @@ export default function ExportPreviewScreen() {
                                     </Typography>
                                 </View>
                             </View>
+                            {savedFileUri ? (
+                                <Typography variant="caption" color={colors.textSecondary} style={styles.savedPath}>
+                                    Saved to {savedFileUri}
+                                </Typography>
+                            ) : null}
                         </Card>
 
                         <Card style={styles.previewCard}>
@@ -229,11 +212,12 @@ export default function ExportPreviewScreen() {
 
             <View style={styles.footer}>
                 <Button
-                    title="Export"
+                    title={isExporting ? 'Exporting...' : 'Export'}
                     variant="primary"
                     icon={<Send size={18} color={colors.primaryText} />}
-                    onPress={() => router.push('/export/coming-soon' as any)}
-                    disabled={!project || !template}
+                    onPress={() => void handleExport()}
+                    loading={isExporting}
+                    disabled={!project || !template || isExporting}
                     style={styles.exportButton}
                 />
             </View>
@@ -280,6 +264,9 @@ const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
         },
         metaRow: {
             flexDirection: 'row',
+            marginTop: spacing.sm,
+        },
+        savedPath: {
             marginTop: spacing.sm,
         },
         templateBadge: {
