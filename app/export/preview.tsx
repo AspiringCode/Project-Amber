@@ -21,8 +21,8 @@ import {
 } from '../../src/store/storage';
 
 const BUILT_IN_FORMAT_TEMPLATES = [
-    { id: 'competition-log', name: 'Competition Log' },
     { id: 'research-progress', name: 'Research Progress' },
+    { id: 'competition-log', name: 'Competition Log' },
     { id: 'engineering-journal', name: 'Engineering Journal' },
     { id: 'field-report', name: 'Field Report' },
     { id: 'sprint-log', name: 'Sprint Log' },

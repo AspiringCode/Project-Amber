@@ -17,8 +17,8 @@ import {
 } from '../../src/store/storage';
 
 const BUILT_IN_FORMATS = [
-    { id: 'competition-log', name: 'Competition Log', description: 'For robotics/competition events', icon: '🏆' },
     { id: 'research-progress', name: 'Research Progress', description: 'Hypothesis and observations', icon: '🔬' },
+    { id: 'competition-log', name: 'Competition Log', description: 'For robotics/competition events', icon: '🏆' },
     { id: 'engineering-journal', name: 'Engineering Journal', description: 'Design process and decisions', icon: '⚙️' },
     { id: 'field-report', name: 'Field Report', description: 'On-site observations and findings', icon: '📋' },
     { id: 'sprint-log', name: 'Sprint Log', description: 'Goals, progress, blockers', icon: '🚀' },

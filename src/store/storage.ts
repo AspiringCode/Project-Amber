@@ -7,20 +7,20 @@ export * from '../types';
 // Mock initial templates
 export const defaultTemplates: Template[] = [
     {
+        id: 't-2',
+        name: 'Research Progress',
+        fields: [
+            { id: 'f-4', label: 'Hypothesis', type: 'text' },
+            { id: 'f-5', label: 'Observations', type: 'multiline' },
+        ],
+    },
+    {
         id: 't-1',
         name: 'Competition Log',
         fields: [
             { id: 'f-1', label: 'Objective', type: 'text' },
             { id: 'f-2', label: 'Changes Made', type: 'multiline' },
             { id: 'f-3', label: 'Results', type: 'multiline' },
-        ],
-    },
-    {
-        id: 't-2',
-        name: 'Research Progress',
-        fields: [
-            { id: 'f-4', label: 'Hypothesis', type: 'text' },
-            { id: 'f-5', label: 'Observations', type: 'multiline' },
         ],
     },
 ];
