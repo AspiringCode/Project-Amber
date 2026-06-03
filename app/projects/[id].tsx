@@ -1,7 +1,7 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, CheckCircle2, Circle, FileText, Link as LinkIcon, PlayCircle, Plus } from 'lucide-react-native';
 import React, { useCallback, useState, useEffect } from 'react';
-import { Alert, ScrollView, StyleSheet, TextInput, View, useWindowDimensions, TouchableOpacity } from 'react-native';
+import { Alert, Modal, ScrollView, StyleSheet, TextInput, View, useWindowDimensions, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { TabView, TabBar } from 'react-native-tab-view';
 
@@ -9,6 +9,7 @@ import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
 import { Typography } from '../../src/components/Typography';
 import { useAppTheme } from '../../src/styles/ThemeProvider';
+import { normalizeSessionTitle } from '../../src/session/sessionTitle';
 import {
     getEntries,
     MaterialReference,
@@ -26,6 +27,8 @@ function MaterialsRoute({ project, sessions, materials, reload, colors, styles }
     const [newMaterialTitle, setNewMaterialTitle] = useState('');
     const [newMaterialContent, setNewMaterialContent] = useState('');
     const [sessionSizes, setSessionSizes] = useState<Record<string, number>>({});
+    const [renamingSession, setRenamingSession] = useState<Session | null>(null);
+    const [renameTitle, setRenameTitle] = useState('');
 
     useEffect(() => {
         const loadSizes = async () => {
@@ -59,7 +62,30 @@ function MaterialsRoute({ project, sessions, materials, reload, colors, styles }
         reload();
     };
 
+    const openRenameSession = (session: Session) => {
+        setRenamingSession(session);
+        setRenameTitle(session.title);
+    };
+
+    const closeRenameSession = () => {
+        setRenamingSession(null);
+        setRenameTitle('');
+    };
+
+    const handleSaveRename = async () => {
+        if (!renamingSession) return;
+        const normalizedTitle = normalizeSessionTitle(renameTitle);
+        if (!normalizedTitle) {
+            Alert.alert('Session Name Required', 'Enter a name before saving this session.');
+            return;
+        }
+        await saveSession({ ...renamingSession, title: normalizedTitle });
+        closeRenameSession();
+        reload();
+    };
+
     return (
+        <>
         <ScrollView contentContainerStyle={styles.container}>
             {/* Sessions Section */}
             <Typography variant="h3" style={styles.sectionTitle}>Sessions</Typography>
@@ -76,6 +102,10 @@ function MaterialsRoute({ project, sessions, materials, reload, colors, styles }
                         onLongPress={() => {
                             Alert.alert('Session Options', 'Manage this session', [
                                 { text: 'Cancel', style: 'cancel' },
+                                {
+                                    text: 'Rename Session',
+                                    onPress: () => openRenameSession(session),
+                                },
                                 { 
                                     text: session.ignored ? 'Include in Analysis' : 'Do Not Consider', 
                                     onPress: async () => {
@@ -176,6 +206,36 @@ function MaterialsRoute({ project, sessions, materials, reload, colors, styles }
                 ))
             )}
         </ScrollView>
+        <Modal
+            animationType="fade"
+            transparent
+            visible={!!renamingSession}
+            onRequestClose={closeRenameSession}
+        >
+            <View style={styles.modalBackdrop}>
+                <Card style={styles.renameModal}>
+                    <Typography variant="h3">Rename Session</Typography>
+                    <Typography variant="caption" color={colors.textSecondary}>
+                        Update the name shown in this project and export flows.
+                    </Typography>
+                    <TextInput
+                        value={renameTitle}
+                        onChangeText={setRenameTitle}
+                        placeholder="Session name"
+                        placeholderTextColor={colors.textTertiary}
+                        autoCapitalize="sentences"
+                        autoCorrect
+                        selectTextOnFocus
+                        style={styles.renameInput}
+                    />
+                    <View style={styles.formActions}>
+                        <Button title="Cancel" variant="ghost" onPress={closeRenameSession} style={{ flex: 1 }} />
+                        <Button title="Save" variant="primary" onPress={() => void handleSaveRename()} style={{ flex: 1 }} />
+                    </View>
+                </Card>
+            </View>
+        </Modal>
+        </>
     );
 }
 
@@ -450,7 +510,20 @@ const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
             borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm,
             padding: spacing.md, marginBottom: spacing.md, color: colors.text, backgroundColor: colors.card
         },
+        renameInput: {
+            borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm,
+            padding: spacing.md, marginVertical: spacing.md, color: colors.text, backgroundColor: colors.card
+        },
         formActions: { flexDirection: 'row', gap: spacing.md },
+        modalBackdrop: {
+            flex: 1,
+            justifyContent: 'center',
+            padding: spacing.lg,
+            backgroundColor: 'rgba(0, 0, 0, 0.55)',
+        },
+        renameModal: {
+            padding: spacing.lg,
+        },
         
         addTodoRow: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
         todoItem: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.border },
