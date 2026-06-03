@@ -85,7 +85,8 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
                 await sleep(400 * (attempt + 1) + Math.random() * 200);
                 continue;
             }
-            throw err;
+            const message = err instanceof Error ? err.message : 'unknown network error';
+            throw new Error(`Could not reach backend at ${url}: ${message}`);
         } finally {
             clearTimeout(timer);
             if (opts.signal) opts.signal.removeEventListener('abort', onExternalAbort);
