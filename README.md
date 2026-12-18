@@ -1,5 +1,11 @@
 # Project Amber MVP
 
+## AI disclosure
+
+I used AI for a substantial part of the app while I was learning Expo for the first time. That included the visuals and the export screen. I tried implementing the Cloudflare Workers backend myself.
+
+AI is also a feature of the product. When a backend URL and token are configured, the app sends session entries (notes, transcripts and selected video frames) to the Worker in `amber-backend/`, which calls Anthropic models for frame ranking, moment scoring and summaries, and Deepgram for transcription. With no backend configured, those features are off and the rest of the app works locally.
+
 Project Amber is an automated documentation app for people doing complex, iterative technical work who need to turn that work into formal documentation over time. It allows users to quickly capture photos, mock voice notes, and text observations without disrupting their workflow, organizing everything into continuous "Sessions" underneath "Projects."
 
 <br/>
@@ -25,6 +31,20 @@ This app is built using **Expo**, **React Native**, and **Expo Router**.
 4. Scan the QR code shown in your terminal using the **Expo Go** app on your phone.
 
 <br/>
+
+## Backend (`amber-backend/`)
+
+A Cloudflare Worker (Hono, TypeScript) with a D1 database and three KV namespaces. It is optional: the app runs without it.
+
+1. `cd amber-backend && npm install`
+2. `wrangler.toml` has placeholder IDs, which are enough for local runs. To deploy, replace the `database_id` and the three KV `id` values with your own (`npx wrangler d1 create amber`, `npx wrangler kv namespace create TOKENS`, and the same for `CONFIG` and `DRAFTS`).
+3. Create the tables on a new database: `npm run db:local` (local) or `npm run db:remote` (deployed). `schema.sql` is current; the files in `migrations/` are only for databases created before 2026-05-05.
+4. Provide your own keys. Locally, put `ANTHROPIC_API_KEY` and `DEEPGRAM_API_KEY` in `amber-backend/.dev.vars` (git-ignored). Deployed, use `npx wrangler secret put` for each.
+5. Add a bearer token to the `TOKENS` namespace, for example `npx wrangler kv key put --binding TOKENS --local "my-token" '{"owner":"me","dailyTokenBudget":0}'` (use `--remote` for the deployed namespace).
+6. Run `npm run dev` and, in another terminal, `AMBER_BACKEND_URL=http://127.0.0.1:8787 AMBER_BACKEND_TOKEN=my-token npm run smoke`. `npm run typecheck` checks the types.
+7. In the app, set the backend URL (the `EXPO_PUBLIC_AMBER_BACKEND_URL` variable, `extra.AMBER_BACKEND_URL` in `app.json`, or the field in Settings) and enter the token in Settings. `extra.AMBER_BACKEND_URL` in `app.json` is empty until you set it.
+
+Summaries, frame ranking and transcription need live Anthropic and Deepgram accounts; the smoke test only exercises them when `AMBER_SMOKE_SUMMARIZE=1`.
 
 ## 🏗️ Architecture & Data Model
 
