@@ -41,3 +41,8 @@ app-example
 # generated native folders
 /ios
 /android
+
+# backend local state and secrets
+amber-backend/.dev.vars
+amber-backend/.wrangler/
+amber-backend/node_modules/

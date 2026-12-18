@@ -22,6 +22,5 @@
   "include": [
     "src/**/*",
     "prompts/**/*.md"
-  ],
-  "extends": "expo/tsconfig.base"
+  ]
 }
